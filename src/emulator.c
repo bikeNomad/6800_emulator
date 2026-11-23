@@ -115,6 +115,10 @@ static void EMU_CORE_FUNC(park)(void)
 		if (emu_cmd_ring_pop(&emu_cmd_q, &m)) {
 			current_cmd_seq = m.seq;
 			if (m.cmd == EMU_CMD_RESUME) {
+				// E kept running while parked: count that time as
+				// elapsed (like a bus stall) rather than racing to
+				// catch up.
+				eclock_catch_up();
 				reply(EMU_OK);
 				return;
 			}
@@ -155,6 +159,16 @@ static void EMU_CORE_FUNC(delay_us)(uint32_t us)
 	}
 }
 
+// Stop the E clock after letting real time catch up with the instructions
+// already executed, so a bus write the last one queued has finished.
+static __force_inline void stop_eclock(void)
+{
+	if (eclock_is_running()) {
+		eclock_wait_done();
+		eclock_stop();
+	}
+}
+
 static inline void set_state(emu_state_t s)
 {
 	emu_core_state = s;
@@ -166,9 +180,9 @@ static inline void set_state(emu_state_t s)
 
 // Execute one instruction. Returns true if the instruction asked the CPU to
 // stop (HCF or an unimplemented opcode); cpu.stop_reason says which.
+// The caller has called bus_sync() before sampling interrupts.
 static bool EMU_CORE_FUNC(execute_one)(void)
 {
-	bus_sync();
 	instruction_execute();
 	debug_spi_log();
 	if (cpu.stop_requested) {
@@ -189,6 +203,8 @@ static __force_inline int check_pc_actions(void)
 	if (__builtin_expect(!pc_actions_at(pc), 1)) {
 		return -1;
 	}
+	// Fire GPIO actions in the instruction's first cycle (its opcode fetch)
+	eclock_wait_done();
 	switch (pc_actions_fire(pc, resuming && resume_skip_actions, resuming)) {
 	case PC_HIT_BREAK:
 		return EMU_HALT_BREAKPOINT;
@@ -243,7 +259,7 @@ static void EMU_CORE_FUNC(s_resetting)(FSM *fsm, uint8_t event)
 		halt_fired = false;
 		stop_pc_activity();
 		interrupt_service_reset();
-		eclock_stop();
+		stop_eclock();
 		post_reset();
 		break;
 	case EVT_POLL:
@@ -279,29 +295,37 @@ static void EMU_CORE_FUNC(s_resetting)(FSM *fsm, uint8_t event)
 static void EMU_CORE_FUNC(s_running)(FSM *fsm, uint8_t event)
 {
 	switch (event) {
-	case EVT_POLL: {
-		interrupt_t interrupt = interrupt_check();
-		if (interrupt == INT_RESET) {
-			fsm_change_state(fsm, &s_resetting);
-			break;
-		}
-		pc_pulse_service();
-		// PC actions (breakpoints, triggers) before executing the instruction at PC
-		int stop = check_pc_actions();
-		if (stop >= 0) {
-			post_halted((emu_halt_reason_t)stop);
-			fsm_change_state(fsm, &s_halted);
-			break;
-		}
+	case EVT_POLL:
+		// Run instructions until the host sends a command (or the state
+		// changes), rather than one per pass through fsm_run().
+		do {
+			bus_sync();
+			interrupt_t interrupt = interrupt_check();
+			if (interrupt == INT_RESET) {
+				fsm_change_state(fsm, &s_resetting);
+				return;
+			}
+			pc_pulse_service();
+			// PC actions (breakpoints, triggers) before executing the
+			// instruction at PC
+			int stop = check_pc_actions();
+			if (stop >= 0) {
+				post_halted((emu_halt_reason_t)stop);
+				fsm_change_state(fsm, &s_halted);
+				return;
+			}
 
-		if (execute_one()) {
-			post_halted((emu_halt_reason_t)cpu.stop_reason);
-			fsm_change_state(fsm, &s_halted);
-		} else if (cpu.wai_state) {
-			fsm_change_state(fsm, &s_waiting_for_interrupt);
-		}
+			if (execute_one()) {
+				post_halted((emu_halt_reason_t)cpu.stop_reason);
+				fsm_change_state(fsm, &s_halted);
+				return;
+			}
+			if (cpu.wai_state) {
+				fsm_change_state(fsm, &s_waiting_for_interrupt);
+				return;
+			}
+		} while (emu_cmd_ring_is_empty(&emu_cmd_q));
 		break;
-	}
 
 	case EVT_ENTER:
 		set_state(EMU_STATE_RUNNING);
@@ -345,8 +369,7 @@ static void EMU_CORE_FUNC(s_running)(FSM *fsm, uint8_t event)
 static void EMU_CORE_FUNC(step_finish)(emu_halt_reason_t reason)
 {
 	emu_steps_pending = 0;
-	bus_sync();
-	eclock_stop();
+	stop_eclock();
 	pc_pulse_end_all();
 	post_halted(reason);
 }
@@ -355,6 +378,7 @@ static void EMU_CORE_FUNC(step_finish)(emu_halt_reason_t reason)
 // Returns false if the sequence ended by leaving the HALTED state.
 static bool EMU_CORE_FUNC(step_one)(FSM *fsm)
 {
+	bus_sync();
 	interrupt_t interrupt = interrupt_check();
 	if (interrupt == INT_RESET) {
 		emu_steps_pending = 0;
@@ -390,7 +414,7 @@ static void EMU_CORE_FUNC(s_halted)(FSM *fsm, uint8_t event)
 	switch (event) {
 	case EVT_ENTER:
 		set_state(EMU_STATE_HALTED);
-		eclock_stop(); // E clock OFF
+		stop_eclock(); // E clock OFF
 		stop_pc_activity();
 		cpu.halted = true;
 		break;
@@ -450,7 +474,7 @@ static void EMU_CORE_FUNC(s_loading)(FSM *fsm, uint8_t event)
 	switch (event) {
 	case EVT_ENTER:
 		set_state(EMU_STATE_LOADING);
-		eclock_stop(); // E clock OFF
+		stop_eclock(); // E clock OFF
 		stop_pc_activity();
 		break;
 	case EMU_CMD_LOAD:
@@ -479,6 +503,8 @@ static void EMU_CORE_FUNC(s_waiting_for_interrupt)(FSM *fsm, uint8_t event)
 		eclock_start();
 		break;
 	case EVT_POLL: {
+		// A real 6800 spends these cycles waiting too
+		eclock_catch_up();
 		pc_pulse_service();
 		interrupt_t interrupt = interrupt_check();
 		if (interrupt == INT_RESET) {

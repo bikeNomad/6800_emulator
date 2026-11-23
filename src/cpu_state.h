@@ -30,8 +30,9 @@
 #ifndef CPU_STATE_H
 #define CPU_STATE_H
 
+#include "cpu_mem.h" // cpu_read()/cpu_write() for the inline stack functions
 #include "emulator.h"
-#include "memory.h" // For memory_read_fast/write_fast in inline stack functions
+#include "memory.h"
 
 // Condition Code Register (CCR) flag bits
 #define CCR_C     0x01 // Carry
@@ -119,14 +120,14 @@ static __force_inline void cpu_update_nzv(uint8_t result, uint8_t operand1, uint
 // Stack operations (inline for performance)
 static __force_inline void cpu_push(uint8_t value)
 {
-	memory_write_fast(cpu.sp, value); // Fast-path for stack RAM
+	cpu_write(cpu.sp, value);
 	cpu.sp--;
 }
 
 static __force_inline uint8_t cpu_pull(void)
 {
 	cpu.sp++;
-	return memory_read_fast(cpu.sp); // Fast-path for stack RAM
+	return cpu_read(cpu.sp);
 }
 
 static __force_inline void cpu_push16(uint16_t value)
@@ -135,11 +136,12 @@ static __force_inline void cpu_push16(uint16_t value)
 	cpu_push((value >> 8) & 0xFF); // High byte second
 }
 
+// High byte first, in two consecutive cycles
 static __force_inline uint16_t cpu_pull16(void)
 {
-	uint16_t high = cpu_pull();
-	uint16_t low = cpu_pull();
-	return (high << 8) | low;
+	uint16_t value = cpu_read16((uint16_t)(cpu.sp + 1));
+	cpu.sp += 2;
+	return value;
 }
 
 // Push registers onto stack (7 cycles total)
@@ -155,9 +157,7 @@ static __force_inline void cpu_stack_registers(void)
 // Set PC from vector (2 cycles total)
 static __force_inline void cpu_load_pc_from_vector(uint16_t address)
 {
-	uint8_t pch = memory_read_fast(address);
-	uint8_t pcl = memory_read_fast(address + 1);
-	cpu.pc = (pch << 8) | pcl;
+	cpu.pc = cpu_read16(address);
 }
 
 void cpu_print_state(printf_func_t printf_func);

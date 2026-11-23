@@ -36,8 +36,17 @@
 // Initialize debug SPI
 void debug_spi_init(void);
 
-// Log instruction execution
-void debug_spi_log(void);
+extern bool debug_spi_enabled_flag;
+
+// Log instruction execution. Called after every instruction, so the check
+// is inline and the work is out of line.
+void debug_spi_log_now(void);
+static inline void debug_spi_log(void)
+{
+	if (__builtin_expect(debug_spi_enabled_flag, 0)) {
+		debug_spi_log_now();
+	}
+}
 
 // Log external bus access (unmapped addresses)
 void debug_spi_log_bus(uint16_t address, bool is_read, uint8_t data);

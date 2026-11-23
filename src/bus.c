@@ -143,16 +143,19 @@ void bus_cycle_pio_init(void)
 	print_timing_config();
 }
 
-// Enable/disable PIO bus cycles
-// Perform one read bus cycle using PIO
-uint8_t __time_critical_func(bus_read_cycle_pio)(uint16_t address)
+// Queue one read bus cycle; its data arrives in the RX FIFO at the end of
+// the cycle (bus_read_result*()).
+void __time_critical_func(bus_read_request_pio)(uint16_t address)
 {
 	pio_sm_put_blocking(BUS_PIO, CYCLE_SM, READ_PINDIRS);
 	pio_sm_put_blocking(BUS_PIO, CYCLE_SM, address_to_gpio(address));
+}
 
-	// Wait for data in RX FIFO (blocking)
-	uint32_t data = pio_sm_get_blocking(BUS_PIO, CYCLE_SM);
-	return (uint8_t)(data & DATA_MASK);
+// Perform one read bus cycle using PIO
+uint8_t __time_critical_func(bus_read_cycle_pio)(uint16_t address)
+{
+	bus_read_request_pio(address);
+	return bus_read_result_blocking();
 }
 
 // Perform one write bus cycle using PIO

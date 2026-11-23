@@ -9,6 +9,7 @@
 #include "cpu_state.h"
 #include "emulator.h"
 #include "hardware/gpio.h"
+#include "hardware/structs/sio.h"
 #include "hardware/sync.h"
 #include "memory.h"
 
@@ -34,9 +35,19 @@ void interrupts_init(void)
 // Check for pending interrupts
 interrupt_t __time_critical_func(interrupt_check)(void)
 {
-	bool irq = bus_read_irq();
-	bool nmi = bus_read_nmi();
-	bool reset = bus_read_reset();
+	// One read of all three lines (active low). Called before every
+	// instruction, so the common case (nothing asserted) returns early.
+	_Static_assert(GPIO_IRQ < 32 && GPIO_NMI < 32 && GPIO_RESET < 32, "use gpio_hi_in");
+	const uint32_t lines = (1u << GPIO_IRQ) | (1u << GPIO_NMI) | (1u << GPIO_RESET);
+	uint32_t in = sio_hw->gpio_in & lines;
+	if (__builtin_expect(in == lines, 1)) {
+		last_reset_state = false;
+		last_nmi_state = false;
+		return INT_NONE;
+	}
+	bool irq = !(in & (1u << GPIO_IRQ));
+	bool nmi = !(in & (1u << GPIO_NMI));
+	bool reset = !(in & (1u << GPIO_RESET));
 
 	// RESET has highest priority (level-triggered)
 	if (reset) {
@@ -64,6 +75,18 @@ interrupt_t __time_critical_func(interrupt_check)(void)
 	}
 
 	return INT_NONE;
+}
+
+// Hardware interrupt sequence (IRQ, NMI). The datasheet's Table 8 doesn't
+// list it; this follows SWI: two cycles, seven stack writes, one internal
+// cycle, then the two vector reads (12 cycles). After WAI the registers are
+// already stacked, leaving the internal cycle and the vector reads.
+static __force_inline void interrupt_stack_registers(void)
+{
+	if (!cpu.wai_state) {
+		eclock_consume_cycles(2); // Internal
+		cpu_stack_registers();    // 7 cycles
+	}
 }
 
 // Service RESET interrupt
@@ -116,11 +139,10 @@ void __time_critical_func(interrupt_service_nmi)(void)
 	DEBUG_INT_PRINTF("*** NMI at PC=$%04X ***\n", cpu.pc);
 
 	// If coming from WAI, registers are already on stack
-	if (!cpu.wai_state) {
-		cpu_stack_registers();
-	}
+	interrupt_stack_registers();
 	cpu.wai_state = false;     // Clear WAI state if we were waiting
 	cpu_set_flag(CCR_I, true); // Set interrupt mask
+	eclock_consume_cycles(1);  // Internal
 	cpu_load_pc_from_vector(VECTOR_NMI);
 
 	DEBUG_INT_PRINTF("NMI vector: $%04X\n", cpu.pc);
@@ -132,14 +154,13 @@ void __time_critical_func(interrupt_service_irq)(void)
 	DEBUG_INT_PRINTF("*** IRQ at PC=$%04X ***\n", cpu.pc);
 
 	// If coming from WAI, registers are already on stack
-	if (!cpu.wai_state) {
-		cpu_stack_registers();
-	}
+	interrupt_stack_registers();
 
 	cpu.wai_state = false; // Clear WAI state if we were waiting
 
 	cpu_set_flag(CCR_I, true); // Set interrupt mask
 
+	eclock_consume_cycles(1);            // Internal
 	cpu_load_pc_from_vector(VECTOR_IRQ); // Load PC from IRQ vector
 
 	DEBUG_INT_PRINTF("IRQ vector: $%04X\n", cpu.pc);

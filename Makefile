@@ -77,6 +77,7 @@ check-ram:
 # Host-side tests of the emulator control API and state machine (no hardware)
 test-host:
 	$(MAKE) -C tests/host
+	$(MAKE) -C tests/host/cycles
 
 # Individual board targets (for convenience)
 ned_sys7: build_ned_sys7
@@ -120,7 +121,7 @@ help:
 	@echo "  micropython-pio - Copy Micropython code to board"
 	@echo "  format-code  - Run clang-format on all source files"
 	@echo "  check-ram    - Verify the emulator core's code paths are all in SRAM"
-	@echo "  test-host    - Run host-side tests of the emulator API (no hardware needed)"
+	@echo "  test-host    - Run host-side tests (emulator API, instruction bus-cycle timing; no hardware)"
 	@echo "  help         - Show this help"
 	@echo ""
 	@echo "Build options:"

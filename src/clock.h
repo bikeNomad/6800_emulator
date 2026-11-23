@@ -46,11 +46,19 @@ typedef enum {
 	ECLOCK_EXTERNAL  // External E clock source (input)
 } eclock_mode_t;
 
-// Global cycle counters (non-volatile for performance - not accessed by ISRs)
-extern uint32_t cycle_count;
-extern uint32_t pending_cycles;
-extern int32_t cycle_overage;
-extern int32_t cycle_underage;
+// Cycle accounting. Only the emulator core writes these while it runs (the
+// host core touches them only while the emulator core is parked or stopped).
+//
+// Timing model: E cycle n is the real cycle that starts at the n-th falling
+// edge of E after eclock_start(); eclock_get_pio_cycles() reads n. Emulated
+// cycle j corresponds to real cycle j. A bus access in emulated cycle j is
+// queued during real cycle j-1, and the bus PIO runs it in cycle j
+// (bus_align()). Accesses to ROM/RAM shadows are invisible, so the core may
+// run ahead between bus accesses, but never more than about a cycle at an
+// instruction boundary (bus_sync()).
+extern uint32_t cycle_count;    // emulated cycles completed by finished instructions
+extern uint32_t pending_cycles; // emulated cycles so far in the current instruction
+extern int32_t cycle_underage;  // total E cycles spent waiting for real time
 extern uint32_t last_pio_cycles;
 
 // Initialize E clock PIO
@@ -91,6 +99,9 @@ static inline void eclock_reset_pio_counter(void)
 	// Execute "mov x, ~null" instruction to set X = 0xFFFFFFFF
 	// The invert modifier is encoded in bit 3 (0x08) of the source field
 	pio_sm_exec(ECLK_PIO, E_SM, pio_encode_mov(pio_x, 0x08 | pio_null));
+	// The SM republishes ~X only after the next falling edge; publish the
+	// reset value now so readers don't see the old count until then.
+	ECLK_PIO->rxf_putget[E_SM][0] = 0xFFFFFFFFu;
 }
 
 // Accumulate cycles without GPIO polling (inline for performance)
@@ -136,25 +147,13 @@ static __force_inline void eclock_sync_irq_arm(void)
 	nvic_hw->iser[PIO0_IRQ_0 / 32] = 1u << (PIO0_IRQ_0 % 32);
 }
 
-static inline void eclock_wait_cycles(uint32_t cycles)
-{
-	// Wait for the specified number of E clock cycles
-	if (!cycles) {
-		return; // no cycles to wait for
-	}
-	pio_sm_put(ECLK_PIO, SYNC_SM, cycles - 1);        // push count; SM starts counting edges
-	while (pio_sm_is_rx_fifo_empty(ECLK_PIO, SYNC_SM)) {
-		// Arm the IRQ right before sleeping.  The ISR immediately
-		// disables it again, so only one exception fires per push.
-		// If the IRQ fires in the window between the enable and WFE,
-		// the ISR runs, SEVONPEND sets the event flag, and WFE returns
-		// immediately — so the race is safe.
-		eclock_sync_irq_arm();
-		if (!pio_sm_is_rx_fifo_empty(ECLK_PIO, SYNC_SM)) break; // recheck after arm
-		__wfe();                                       // sleep until SEVONPEND + ISR wake
-	}
-	(void)pio_sm_get(ECLK_PIO, SYNC_SM);              // drain FIFO (deasserts IRQ source)
-}
+// Sleep (WFE) until `cycles` more falling edges of E have passed.
+// Emulator core only (uses SYNC_SM and the PIO0_IRQ_0 wakeup).
+void eclock_wait_cycles(uint32_t cycles);
+
+// Wait until eclock_get_pio_cycles() reaches target, `ahead` cycles away.
+// Emulator core only.
+void eclock_wait_for(uint32_t target, int32_t ahead);
 
 // Get real elapsed E clock cycles from PIO
 static inline uint32_t eclock_get_pio_cycles(void)
@@ -169,34 +168,51 @@ static inline uint32_t eclock_get_pio_cycles(void)
 	return ~x_value;
 }
 
-// Wait for next E clock edge (with real-time tracking)
-static inline void bus_sync(void)
+// Wait until real time reaches E cycle `target` (no wait if it already has).
+static __force_inline void eclock_wait_until(uint32_t target)
 {
-	// get simulated cycles from the emulator
-	uint32_t simulated_cycles = eclock_get_count();
-	// Get real elapsed cycles from PIO
-	uint32_t pio_cycles = eclock_get_pio_cycles();
+	int32_t ahead = (int32_t)(target - eclock_get_pio_cycles());
+	if (ahead > 0) {
+		eclock_wait_for(target, ahead);
+		cycle_underage += ahead;
+	}
+}
 
-	// Calculate difference (positive = ahead, negative = behind)
-	int32_t diff = (int32_t)(simulated_cycles - pio_cycles);
+// Called between instructions, before sampling interrupts: wait for the last
+// cycle of the instruction just executed (cycle_count - 1). Interrupts are then
+// sampled during that cycle, as on a real 6800, and a bus access in the next
+// instruction's first cycle (interrupt stacking) can still be queued in time.
+// When the emulator is behind it doesn't wait, and catches up because it runs
+// faster than a real 6800.
+static __force_inline void bus_sync(void)
+{
+	eclock_wait_until(cycle_count - 1);
+}
 
-	if (diff > 0) {
-		// Emulator is ahead of real time
-		// Apply overage credit first
-		diff -= cycle_overage;
+// Wait until all cycles of the instructions executed so far are over (e.g.
+// before stopping the E clock, so a queued bus write has finished).
+static __force_inline void eclock_wait_done(void)
+{
+	eclock_wait_until(cycle_count);
+}
 
-		if (diff > 0) {
-			// Still need to wait for additional cycles
-			eclock_wait_cycles((uint32_t)diff);
-			cycle_overage = 0;
-			cycle_underage += diff;
-		} else {
-			// Overage covers the difference
-			cycle_overage = -diff;
-		}
-	} else if (diff < 0) {
-		// Emulator is behind real time - accumulate overage credit
-		cycle_overage += (-diff);
+// Called before queueing a bus access for the current instruction's next
+// cycle (cycle_count + pending_cycles): wait for the real cycle before it, so
+// the bus PIO, which starts each request at the next falling edge of E, runs
+// it in the right cycle.
+static __force_inline void bus_align(void)
+{
+	eclock_wait_until(cycle_count + pending_cycles - 1);
+}
+
+// The CPU did not run for a while although E kept going (parked for the host
+// core, waiting in WAI): count that time as elapsed instead of racing to catch
+// up afterwards.
+static __force_inline void eclock_catch_up(void)
+{
+	uint32_t now = eclock_get_pio_cycles();
+	if ((int32_t)(now - cycle_count) > 0) {
+		cycle_count = now;
 	}
 }
 
@@ -204,7 +220,6 @@ static inline void clock_reset_counters(void)
 {
 	cycle_count = 0;
 	pending_cycles = 0;
-	cycle_overage = 0;
 	cycle_underage = 0;
 	last_pio_cycles = 0;
 	eclock_reset_pio_counter();

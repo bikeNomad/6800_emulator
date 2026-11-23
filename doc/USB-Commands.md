@@ -662,13 +662,20 @@ CPU Status:
   Instructions: 12345
   Cycle Count: 98765
   PIO Cycles: 100000
-  Overage: 0
-  Underage: 1235
-  Speed ratio: 1.75x
+  Behind: 0
+  Waited: 72000
+  Speed ratio: 3.56x
   Speed: 0.9999x real-time
   QSPI Bus: 133 MHz (divisor: 2)
   E Clock: running (internal)
 ```
+
+`Cycle Count` is emulated E cycles (bus cycles included) and `PIO Cycles` is
+real E cycles since the E clock started; `Speed` is their ratio and should be
+about 1.0. `Behind` is how many cycles the emulator is behind real time right
+now (normally 0). `Waited` is the total number of E cycles the emulator core
+spent waiting for real time, and `Speed ratio` is how much faster than real
+time the core could run (emulated cycles per real cycle spent not waiting).
 
 `PC` is the next instruction to execute; `Last` is the instruction that was
 executed most recently. When halted at a breakpoint, `PC` is the breakpoint

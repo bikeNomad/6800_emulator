@@ -13,7 +13,29 @@
 #define DEBUG_SPI_INST spi0
 #define SPI_BAUDRATE   (40 * 1000 * 1000) // 40 MHz
 
-static bool debug_enabled = false; // Disabled by default (enable via USB "debug on")
+bool debug_spi_enabled_flag = false; // Disabled by default (enable via USB "debug on")
+
+// Queue one 16-bit frame without waiting for it to go out. At 40 MHz a
+// 4-byte packet takes 0.8us and instructions take at least 2.2us, so the
+// 8-entry TX FIFO never fills in practice. The RX FIFO (nothing is connected
+// to MISO) is drained so it does not overrun.
+static __force_inline void spi_put16_nowait(uint16_t v)
+{
+	spi_hw_t *hw = spi_get_hw(DEBUG_SPI_INST);
+	while (!(hw->sr & SPI_SSPSR_TNF_BITS)) {
+		tight_loop_contents();
+	}
+	hw->dr = v;
+}
+
+static __force_inline void spi_drain_rx(void)
+{
+	spi_hw_t *hw = spi_get_hw(DEBUG_SPI_INST);
+	while (hw->sr & SPI_SSPSR_RNE_BITS) {
+		(void)hw->dr;
+	}
+	hw->icr = SPI_SSPICR_RORIC_BITS;
+}
 
 // Initialize debug SPI
 void debug_spi_init(void)
@@ -30,31 +52,21 @@ void debug_spi_init(void)
 	printf("Debug SPI initialized on GPIO %d (SCK), %d (MOSI)\n", GPIO_SPI_SCK, GPIO_SPI_MOSI);
 }
 
-// Log instruction execution
-void __time_critical_func(debug_spi_log)(void)
+// Log instruction execution (called via debug_spi_log() only when enabled)
+void __time_critical_func(debug_spi_log_now)(void)
 {
-	if (!debug_enabled) {
-		return;
-	}
-
-	// Prepare 4-byte debug packet:
-	// Word 0: PC (high byte, low byte)
-	// Word 1: CPU CCR
-	uint8_t packet[4];
-
-	packet[1] = (cpu.pc >> 8) & 0xFF;
-	packet[0] = cpu.pc & 0xFF;
-	packet[3] = 0; // Reserved
-	packet[2] = cpu.ccr;
-
-	// Send packet via SPI
-	spi_write16_blocking(DEBUG_SPI_INST, (uint16_t *)packet, 2);
+	// 4-byte debug packet, two 16-bit frames:
+	// Word 0: PC
+	// Word 1: CPU CCR (low byte), reserved (high byte)
+	spi_drain_rx();
+	spi_put16_nowait(cpu.pc);
+	spi_put16_nowait(cpu.ccr);
 }
 
 // Log external bus access (unmapped addresses)
 void __time_critical_func(debug_spi_log_bus)(uint16_t address, bool is_read, uint8_t data)
 {
-	if (!debug_enabled) {
+	if (!debug_spi_enabled_flag) {
 		return;
 	}
 
@@ -71,7 +83,9 @@ void __time_critical_func(debug_spi_log_bus)(uint16_t address, bool is_read, uin
 	packet[2] = data;                  // Data byte in low byte
 
 	// Send packet via SPI
-	spi_write16_blocking(DEBUG_SPI_INST, (uint16_t *)packet, 2);
+	spi_drain_rx();
+	spi_put16_nowait(((uint16_t)packet[1] << 8) | packet[0]);
+	spi_put16_nowait(((uint16_t)packet[3] << 8) | packet[2]);
 }
 
 // Enable/disable debug output
@@ -85,11 +99,11 @@ void debug_spi_enable(bool enable)
 		gpio_set_function(GPIO_SPI_MOSI, GPIO_FUNC_SPI);
 		gpio_set_function(GPIO_SPI_CS, GPIO_FUNC_SPI);
 	}
-	debug_enabled = enable;
+	debug_spi_enabled_flag = enable;
 }
 
 // Get debug output status
 bool debug_spi_is_enabled(void)
 {
-	return debug_enabled;
+	return debug_spi_enabled_flag;
 }

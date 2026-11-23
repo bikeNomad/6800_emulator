@@ -70,9 +70,12 @@ static inline bool instruction_count_enable(bool enable)
 	return old;
 }
 
+// Called for every instruction, so no barriers: a plain volatile read of the
+// flag is enough (the host core flips it; a few instructions counted or missed
+// around the change don't matter).
 static inline void instruction_count_increment(uint8_t opcode)
 {
-	if (!instruction_count_enabled()) {
+	if (!instruction_counting) {
 		return;
 	}
 	uint32_t cnt = instruction_counts[opcode].count;

@@ -23,9 +23,7 @@ uint32_t cycle_count = 0;
 // Pending cycles for fast-path accumulation (non-volatile for performance)
 uint32_t pending_cycles = 0;
 
-// Overage counter (cycles we're ahead of real time)
-int32_t cycle_overage = 0;
-
+// Total E cycles the emulator core has spent waiting for real time
 int32_t cycle_underage = 0;
 
 // Last known PIO cycles value (cached when SM is stopped)
@@ -69,17 +67,63 @@ void eclock_init(void)
 	last_pio_cycles = 0;
 }
 
-// Start E clock generation
+// Start E clock generation. Does nothing if it is already running (the
+// counters keep going).
 void __time_critical_func(eclock_start)(void)
 {
-	// Reset PIO cycle counter before starting
+	if (eclock_is_running()) {
+		return;
+	}
+	// Restart the program at its entry point, which zeroes the cycle count
+	// and starts with a full high phase (the SM may have been stopped
+	// anywhere in its loop).
+	uint entry = (current_mode == ECLOCK_INTERNAL)
+			     ? (uint)eclock_offset + eclock_offset_entry_point
+			     : (uint)eclock_external_offset + eclock_external_offset_entry_point;
+	pio_sm_exec(ECLK_PIO, E_SM, pio_encode_jmp(entry));
 	eclock_reset_pio_counter();
-
-	pio_sm_set_enabled(ECLK_PIO, E_SM, true);
 	cycle_count = 0;
-	cycle_overage = 0;
 	cycle_underage = 0;
 	last_pio_cycles = 0;
+
+	pio_sm_set_enabled(ECLK_PIO, E_SM, true);
+}
+
+// Wait until the cycle count reaches target. Sleeps for all but the last
+// edge, then polls the counter for the last one: SYNC_SM counts edges from
+// when it gets the request, so an edge that falls between reading the count
+// and starting the wait makes it overshoot by one, which would put a bus
+// access a cycle late.
+void __time_critical_func(eclock_wait_for)(uint32_t target, int32_t ahead)
+{
+	if (ahead > 1) {
+		eclock_wait_cycles((uint32_t)(ahead - 1));
+	}
+	while ((int32_t)(target - eclock_get_pio_cycles()) > 0) {
+		tight_loop_contents();
+	}
+}
+
+// Sleep until `cycles` more falling edges of E have passed.
+void __time_critical_func(eclock_wait_cycles)(uint32_t cycles)
+{
+	if (!cycles) {
+		return; // no cycles to wait for
+	}
+	pio_sm_put(ECLK_PIO, SYNC_SM, cycles - 1); // push count; SM starts counting edges
+	while (pio_sm_is_rx_fifo_empty(ECLK_PIO, SYNC_SM)) {
+		// Arm the IRQ right before sleeping.  The ISR immediately
+		// disables it again, so only one exception fires per push.
+		// If the IRQ fires in the window between the enable and WFE,
+		// the ISR runs, SEVONPEND sets the event flag, and WFE returns
+		// immediately — so the race is safe.
+		eclock_sync_irq_arm();
+		if (!pio_sm_is_rx_fifo_empty(ECLK_PIO, SYNC_SM)) {
+			break; // recheck after arm
+		}
+		__wfe(); // sleep until SEVONPEND + ISR wake
+	}
+	(void)pio_sm_get(ECLK_PIO, SYNC_SM); // drain FIFO (deasserts IRQ source)
 }
 
 // Stop E clock generation

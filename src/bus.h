@@ -71,23 +71,41 @@ void bus_cycle_pio_init(void);
 // PIO handles E clock synchronization and data capture
 uint8_t bus_read_cycle_pio(uint16_t address);
 
+// Split read: queue the cycle now, collect the data later (results come back
+// in request order). Lets back-to-back reads use adjacent E cycles.
+void bus_read_request_pio(uint16_t address);
+
+static inline bool bus_read_result_ready(void)
+{
+	return !pio_sm_is_rx_fifo_empty(BUS_PIO, CYCLE_SM);
+}
+
+static inline uint8_t bus_read_result(void)
+{
+	return (uint8_t)pio_sm_get(BUS_PIO, CYCLE_SM);
+}
+
+static inline uint8_t bus_read_result_blocking(void)
+{
+	return (uint8_t)pio_sm_get_blocking(BUS_PIO, CYCLE_SM);
+}
+
 // Perform one write bus cycle using PIO
 // PIO handles E clock synchronization
 void bus_write_cycle_pio(uint16_t address, uint8_t data);
 
-// Perform one read bus cycle (address -> data)
-// Synchronized to E clock
+// Perform one read bus cycle (address -> data) in the next E cycle.
+// Host-side helper: not tied to the emulated CPU's timing (the emulator core
+// uses cpu_read()/cpu_write() from cpu_mem.h). E clock must be running.
 static inline uint8_t bus_read_cycle(uint16_t address)
 {
-	bus_sync();
 	return bus_read_cycle_pio(address);
 }
 
-// Perform one write bus cycle (address + data -> bus)
-// Synchronized to E clock
+// Perform one write bus cycle (address + data -> bus) in the next free E cycle.
+// Host-side helper, as above. Returns once the request is queued.
 static inline void bus_write_cycle(uint16_t address, uint8_t data)
 {
-	bus_sync();
 	bus_write_cycle_pio(address, data);
 }
 

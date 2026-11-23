@@ -1,19 +1,27 @@
-; state machine 1
-; runs at system clock speed (266MHz, 3.76ns)
-; bus cycle: 1.11746046µs
-; out base: 0, count: 24
-; side base: 25, count: 2 (VMA, R/W), optional
-; GPIO 24 is E clock, driven by SM0
-; jump pin: none
+; Bus cycle state machine (BUS_PIO, CYCLE_SM)
+; Runs at system clock speed (366MHz: 2.73ns per instruction)
+; E cycle: 1.11746046us (E clock is generated on GPIO 24 by ECLK_PIO)
+; out base: 0, count: 24 (data + address)
+; side base: 25, count: 2 (VMA, R/W)
 ; For read:
-;    txfifo[0] = ~0 << 8
-;    txfifo[0] = address << 8
-;    read data from rxfifo[0]
+;    txfifo = ~0 << 8               (pindirs: data lines are inputs)
+;    txfifo = address << 8
+;    read data from rxfifo
 ; For write:
-;    txfifo[0] = ~0
-;    txfifo[0] = (address << 8) | data
-
-; 2 side-set pins + optional bit leaves only 2 delay bits.
+;    txfifo = ~0                    (pindirs: everything is an output)
+;    txfifo = (address << 8) | data
+;
+; A request runs in the E cycle that starts at the first falling edge of E
+; after it is queued. When a cycle ends (at a falling edge) the SM checks the
+; TX FIFO at once, so a request queued during a bus cycle runs in the very
+; next E cycle: back-to-back accesses occupy adjacent cycles, like a real
+; 6800. (VMA drops for a few ns at the start of such a cycle while the next
+; request is pulled; the PIAs only act while E is high.)
+;
+; The "mov y, status" test needs sm_config_set_mov_status(STATUS_TX_LESSTHAN, 1):
+; y = all ones if the TX FIFO is empty, else 0.
+;
+; 2 side-set pins (not optional) leave 3 delay bits.
 
 .program bus_cycle
 .side_set 2
@@ -22,31 +30,35 @@
 .lang_opt python sideset_init = rp2.PIO.OUT_LOW
 .lang_opt python out_init = rp2.PIO.OUT_LOW
 
-loop:
+idle:
+    wait 1 gpio e_pin side 0b10 ; wait for E high, VMA=0, R/W=1
+    wait 0 gpio e_pin side 0b10 ; E fell: a new cycle starts
+public check:
+    mov y, status     side 0b10 ; y = 0 if a request is queued
+    jmp !y, start     side 0b10 ; yes: run it in this cycle
+    jmp idle          side 0b10
+start:
     pull block        side 0b10 ; read pindirs
     mov x, osr        side 0b10 ; X has pindirs
-    mov y, !x         side 0b10 ; Y is 0 for writes.
+    mov y, !x         side 0b10 ; Y is 0 for writes
     pull block        side 0b10 ; OSR has address + data
-    wait 1 gpio e_pin side 0b10 ; wait for E high
-    wait 0 gpio e_pin side 0b10 ; wait for E low (start of cycle)
-    jmp !y, do_write  side 0b10 ; VMA low
+    jmp !y, do_write  side 0b10
 
 do_read:
-    mov pindirs, x side 0b11    ; VMA=1, R/W=1 (read)
-    out pins, 32      side 0b11 ; Drive address (data lines are set to inputs)
-    wait 1 gpio e_pin side 0b11 ; wait for E high, VMA=1, R/W=1 (read)
-    wait 0 gpio e_pin side 0b11 ; Wait for E low
+    mov pindirs, x    side 0b11 ; VMA=1, R/W=1 (read)
+    out pins, 32      side 0b11 ; Drive address (data lines are inputs)
+    wait 1 gpio e_pin side 0b11 ; wait for E high
+    wait 0 gpio e_pin side 0b11 ; wait for E low (end of cycle)
     in pins, 8        side 0b11 ; Sample data
-    push block side 0b10 [3]    ; Push to RX FIFO, VMA=0 (+addr hold)
-    jmp loop         side 0b10
+    push block        side 0b10 [3] ; Push to RX FIFO, VMA=0 (+addr hold)
+    jmp check         side 0b10 ; next request, if any, in this new cycle
 
 do_write:
-    mov pindirs, x side 0b01    ; VMA=1, R/W=0 (write)
-    out pins, 32   side 0b01    ; Drive address, data, VMA=1, R/W=0
+    mov pindirs, x    side 0b01 ; VMA=1, R/W=0 (write)
+    out pins, 32      side 0b01 ; Drive address and data
     wait 1 gpio e_pin side 0b01 ; wait for E high (latch)
-    wait 0 gpio e_pin side 0b01 [6] ; wait for E low (end of cycle), delay for addr hold time
-
-.wrap
+    wait 0 gpio e_pin side 0b01 [6] ; wait for E low (end of cycle), addr/data hold
+    jmp check         side 0b10 ; next request, if any, in this new cycle
 
 % c-sdk {
 #include "hardware/clocks.h"
@@ -89,13 +101,16 @@ static inline void bus_cycle_program_init(PIO pio, uint sm, uint offset) {
     // Configure SIDE-SET: GPIO 25-26 (VMA + R/W, 2 bits consecutive)
     // Leaves 3 bits for delay, 2 bits for VMA and R/W
     sm_config_set_sideset_pins(&c, GPIO_VMA);
-    sm_config_set_sideset(&c, 2, false, false);  // 2 bits, optional, not pindirs
+    sm_config_set_sideset(&c, 2, false, false);  // 2 bits, not optional, not pindirs
 
     // Use full system clock speed (no divider) for finest timing control
-    // At 266 MHz: 1 cycle = 3.759ns
     sm_config_set_clkdiv(&c, 1.0f);
 
-    // Initialize and enable state machine
+    // "mov y, status" is all ones when the TX FIFO is empty
+    sm_config_set_mov_status(&c, STATUS_TX_LESSTHAN, 1);
+
+    // Initialize and enable state machine. Start at "idle" (offset 0), which
+    // aligns to the next falling edge of E.
     pio_sm_init(pio, sm, offset, &c);
     pio_sm_set_enabled(pio, sm, true);
 }

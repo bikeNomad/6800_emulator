@@ -327,9 +327,8 @@ static bool range_ok(uint16_t addr, size_t len)
 	return len > 0 && (uint32_t)addr + len <= 0x10000u;
 }
 
-// The memory_*_fast() helpers charge E cycles to the emulator's cycle
-// accounting. Host accesses must not disturb the emulated timing, so the
-// pending count is saved and restored around them (safe: the core is parked).
+// memory_*_fast() do no cycle accounting, so host accesses don't disturb the
+// emulated timing.
 emu_result_t emu_mem_read(uint16_t addr, uint8_t *buf, size_t len)
 {
 	if (!range_ok(addr, len)) {
@@ -339,7 +338,6 @@ emu_result_t emu_mem_read(uint16_t addr, uint8_t *buf, size_t len)
 	if (r != EMU_OK) {
 		return r;
 	}
-	uint32_t saved_pending = pending_cycles;
 	bool started_eclock = false;
 	if (memory_range_has_unmapped(addr, (uint16_t)len) && !eclock_is_running()) {
 		eclock_start();
@@ -351,7 +349,6 @@ emu_result_t emu_mem_read(uint16_t addr, uint8_t *buf, size_t len)
 	if (started_eclock) {
 		eclock_stop();
 	}
-	pending_cycles = saved_pending;
 	emu_unlock();
 	return EMU_OK;
 }
@@ -365,7 +362,6 @@ emu_result_t emu_mem_write(uint16_t addr, const uint8_t *buf, size_t len)
 	if (r != EMU_OK) {
 		return r;
 	}
-	uint32_t saved_pending = pending_cycles;
 	bool started_eclock = false;
 	if (memory_range_has_unmapped(addr, (uint16_t)len) && !eclock_is_running()) {
 		eclock_start();
@@ -377,7 +373,6 @@ emu_result_t emu_mem_write(uint16_t addr, const uint8_t *buf, size_t len)
 	if (started_eclock) {
 		eclock_stop();
 	}
-	pending_cycles = saved_pending;
 	emu_unlock();
 	return EMU_OK;
 }
@@ -711,8 +706,9 @@ emu_result_t emu_get_status(emu_status_t *st)
 	st->cycle_count = eclock_get_count();
 	st->eclock_running = eclock_is_running();
 	st->pio_cycles = st->eclock_running ? eclock_get_pio_cycles() : last_pio_cycles;
-	st->cycle_overage = cycle_overage;
-	st->cycle_underage = cycle_underage;
+	int32_t behind = (int32_t)(st->pio_cycles - st->cycle_count);
+	st->cycles_behind = behind > 0 ? (uint32_t)behind : 0;
+	st->cycles_waited = (uint32_t)cycle_underage;
 	st->eclock_external = (eclock_get_mode() == ECLOCK_EXTERNAL);
 	st->steps_pending = emu_steps_pending;
 	emu_unlock();

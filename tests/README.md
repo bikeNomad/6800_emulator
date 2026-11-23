@@ -2,6 +2,18 @@
 
 This directory contains test programs to validate the MC6800 emulator functionality.
 
+## Host-side tests (no hardware)
+
+`make test-host` from the top level runs:
+
+- `tests/host`: the emulator control API and state machine, against fake
+  hardware.
+- `tests/host/cycles`: every instruction's memory accesses checked against
+  the MC6802/6808 datasheet, Table 8 (doc/mc6808.pdf), cycle by cycle, plus
+  each instruction's total cycle count. Bus accesses are placed on exactly
+  the cycle the emulator counts them in, so this is what decides when a PIA
+  sees a read or write.
+
 ## Hardware Requirements
 
 - Raspberry Pi Pico 2 W (RP2350 with WiFi)

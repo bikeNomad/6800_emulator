@@ -92,10 +92,9 @@ void memory_get_ram_config(uint16_t *base, uint16_t *size);
 // Get memory type for address
 memory_type_t memory_get_type(uint16_t address);
 
-// Fast-path read (no GPIO polling for ROM/RAM)
+// Host-side read/write through the memory map (bus cycle for unmapped
+// addresses; no cycle accounting). The emulated CPU uses cpu_mem.h.
 uint8_t memory_read_fast(uint16_t address);
-
-// Fast-path write (no GPIO polling for ROM/RAM)
 void memory_write_fast(uint16_t address, uint8_t value);
 
 // Load Intel HEX data into flash shadow copy

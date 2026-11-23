@@ -4,6 +4,7 @@
 // 64 KiB memory, a toy instruction set, fake interrupt pins and time.
 
 #include "clock.h"
+#include "cpu_mem.h"
 #include "cpu_state.h"
 #include "hardware/structs/timer.h"
 #include "instructions.h"
@@ -16,7 +17,7 @@
 uint8_t fake_mem[65536];
 
 uint32_t cycle_count, pending_cycles, last_pio_cycles;
-int32_t cycle_overage, cycle_underage;
+int32_t cycle_underage;
 bool fake_eclock_running;
 volatile bool fake_reset_pin;
 bool fake_debug_spi_on;
@@ -109,15 +110,14 @@ bool eclock_stop(void)
 // ---------------------------------------------------------------------------
 // Memory
 
+// Host-side access: not counted (like the real memory_*_fast())
 uint8_t memory_read_fast(uint16_t address)
 {
-	pending_cycles++;
 	return fake_mem[address];
 }
 
 void memory_write_fast(uint16_t address, uint8_t value)
 {
-	pending_cycles++;
 	if (address < 0x8000) {
 		fake_mem[address] = value;
 	}
@@ -187,7 +187,7 @@ interrupt_t interrupt_check(void)
 void instruction_execute(void)
 {
 	cpu.last_opcode_address = cpu.pc;
-	uint8_t opcode = memory_read_fast(cpu.pc++);
+	uint8_t opcode = cpu_read(cpu.pc++);
 	cpu.instruction_count++;
 	switch (opcode) {
 	case 0x01:
@@ -196,25 +196,25 @@ void instruction_execute(void)
 		cpu.a++;
 		break;
 	case 0x20: {
-		int8_t rel = (int8_t)memory_read_fast(cpu.pc++);
+		int8_t rel = (int8_t)cpu_read(cpu.pc++);
 		cpu.pc = (uint16_t)(cpu.pc + rel);
 		break;
 	}
 	case 0x8E: {
-		uint8_t hi = memory_read_fast(cpu.pc++);
-		uint8_t lo = memory_read_fast(cpu.pc++);
+		uint8_t hi = cpu_read(cpu.pc++);
+		uint8_t lo = cpu_read(cpu.pc++);
 		cpu.sp = (uint16_t)((hi << 8) | lo);
 		break;
 	}
 	case 0xBD: {
-		uint8_t hi = memory_read_fast(cpu.pc++);
-		uint8_t lo = memory_read_fast(cpu.pc++);
+		uint8_t hi = cpu_read(cpu.pc++);
+		uint8_t lo = cpu_read(cpu.pc++);
 		cpu_push16(cpu.pc);
 		cpu.pc = (uint16_t)((hi << 8) | lo);
 		break;
 	}
 	case 0x8D: {
-		int8_t rel = (int8_t)memory_read_fast(cpu.pc++);
+		int8_t rel = (int8_t)cpu_read(cpu.pc++);
 		cpu_push16(cpu.pc);
 		cpu.pc = (uint16_t)(cpu.pc + rel);
 		break;

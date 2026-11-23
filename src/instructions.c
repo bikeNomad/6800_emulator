@@ -5,6 +5,7 @@
 
 #include "instructions.h"
 #include "clock.h"
+#include "cpu_mem.h"
 #include "cpu_state.h"
 #include "interrupts.h"
 #include "memory.h"
@@ -143,19 +144,18 @@ static inline void sub_with_carry(uint8_t *dest, uint8_t operand)
 
 static inline uint16_t read_extended_operand_fast(void)
 {
-	uint8_t high = memory_read_fast(cpu.pc++);
-	uint8_t low = memory_read_fast(cpu.pc++);
+	uint8_t high = cpu_read(cpu.pc++);
+	uint8_t low = cpu_read(cpu.pc++);
 	return ((uint16_t)high << 8) | low;
 }
 
 // Execute one instruction (placed in RAM for maximum performance)
 void __time_critical_func(instruction_execute)(void)
 {
-	// Fetch opcode using fast path (no GPIO polling)
-	static uint8_t opcode;
+	uint8_t opcode;
 
 	cpu.last_opcode_address = cpu.pc;
-	opcode = memory_read_fast(cpu.pc++);
+	opcode = cpu_read(cpu.pc++);
 
 #if COUNT_INSTRUCTIONS
 	instruction_count_increment(opcode);
@@ -309,7 +309,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BRA - Branch Always
 	case 0x20: {
-		int8_t offset = (int8_t)memory_read_fast(cpu.pc++);
+		int8_t offset = (int8_t)cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: branch decision and address calculation
 		cpu.pc += offset;
 		break;
@@ -317,7 +317,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BHI - Branch if Higher (C=0 AND Z=0)
 	case 0x22: {
-		int8_t offset = (int8_t)memory_read_fast(cpu.pc++);
+		int8_t offset = (int8_t)cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: branch decision and address calculation
 		if (!cpu_get_flag(CCR_C) && !cpu_get_flag(CCR_Z)) {
 			cpu.pc += offset;
@@ -327,7 +327,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BLS - Branch if Lower or Same (C=1 OR Z=1)
 	case 0x23: {
-		int8_t offset = (int8_t)memory_read_fast(cpu.pc++);
+		int8_t offset = (int8_t)cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: branch decision and address calculation
 		if (cpu_get_flag(CCR_C) || cpu_get_flag(CCR_Z)) {
 			cpu.pc += offset;
@@ -337,7 +337,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BCC - Branch if Carry Clear
 	case 0x24: {
-		int8_t offset = (int8_t)memory_read_fast(cpu.pc++);
+		int8_t offset = (int8_t)cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: branch decision and address calculation
 		if (!cpu_get_flag(CCR_C)) {
 			cpu.pc += offset;
@@ -347,7 +347,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BCS - Branch if Carry Set
 	case 0x25: {
-		int8_t offset = (int8_t)memory_read_fast(cpu.pc++);
+		int8_t offset = (int8_t)cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: branch decision and address calculation
 		if (cpu_get_flag(CCR_C)) {
 			cpu.pc += offset;
@@ -357,7 +357,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BNE - Branch if Not Equal (Z=0)
 	case 0x26: {
-		int8_t offset = (int8_t)memory_read_fast(cpu.pc++);
+		int8_t offset = (int8_t)cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: branch decision and address calculation
 		if (!cpu_get_flag(CCR_Z)) {
 			cpu.pc += offset;
@@ -367,7 +367,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BEQ - Branch if Equal (Z=1)
 	case 0x27: {
-		int8_t offset = (int8_t)memory_read_fast(cpu.pc++);
+		int8_t offset = (int8_t)cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: branch decision and address calculation
 		if (cpu_get_flag(CCR_Z)) {
 			cpu.pc += offset;
@@ -377,7 +377,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BVC - Branch if Overflow Clear (V=0)
 	case 0x28: {
-		int8_t offset = (int8_t)memory_read_fast(cpu.pc++);
+		int8_t offset = (int8_t)cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: branch decision and address calculation
 		if (!cpu_get_flag(CCR_V)) {
 			cpu.pc += offset;
@@ -387,7 +387,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BVS - Branch if Overflow Set (V=1)
 	case 0x29: {
-		int8_t offset = (int8_t)memory_read_fast(cpu.pc++);
+		int8_t offset = (int8_t)cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: branch decision and address calculation
 		if (cpu_get_flag(CCR_V)) {
 			cpu.pc += offset;
@@ -397,7 +397,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BPL - Branch if Plus (N=0)
 	case 0x2A: {
-		int8_t offset = (int8_t)memory_read_fast(cpu.pc++);
+		int8_t offset = (int8_t)cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: branch decision and address calculation
 		if (!cpu_get_flag(CCR_N)) {
 			cpu.pc += offset;
@@ -407,7 +407,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BMI - Branch if Minus (N=1)
 	case 0x2B: {
-		int8_t offset = (int8_t)memory_read_fast(cpu.pc++);
+		int8_t offset = (int8_t)cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: branch decision and address calculation
 		if (cpu_get_flag(CCR_N)) {
 			cpu.pc += offset;
@@ -417,7 +417,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BGE - Branch if Greater or Equal (N XOR V = 0)
 	case 0x2C: {
-		int8_t offset = (int8_t)memory_read_fast(cpu.pc++);
+		int8_t offset = (int8_t)cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: branch decision and address calculation
 		if (cpu_get_flag(CCR_N) == cpu_get_flag(CCR_V)) {
 			cpu.pc += offset;
@@ -427,7 +427,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BLT - Branch if Less Than (N XOR V = 1)
 	case 0x2D: {
-		int8_t offset = (int8_t)memory_read_fast(cpu.pc++);
+		int8_t offset = (int8_t)cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: branch decision and address calculation
 		if (cpu_get_flag(CCR_N) != cpu_get_flag(CCR_V)) {
 			cpu.pc += offset;
@@ -437,7 +437,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BGT - Branch if Greater Than (Z=0 AND (N XOR V)=0)
 	case 0x2E: {
-		int8_t offset = (int8_t)memory_read_fast(cpu.pc++);
+		int8_t offset = (int8_t)cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: branch decision and address calculation
 		if (!cpu_get_flag(CCR_Z) && (cpu_get_flag(CCR_N) == cpu_get_flag(CCR_V))) {
 			cpu.pc += offset;
@@ -447,7 +447,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BLE - Branch if Less or Equal (Z=1 OR (N XOR V)=1)
 	case 0x2F: {
-		int8_t offset = (int8_t)memory_read_fast(cpu.pc++);
+		int8_t offset = (int8_t)cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: branch decision and address calculation
 		if (cpu_get_flag(CCR_Z) || (cpu_get_flag(CCR_N) != cpu_get_flag(CCR_V))) {
 			cpu.pc += offset;
@@ -481,14 +481,16 @@ void __time_critical_func(instruction_execute)(void)
 
 	// PSHA - Push A onto stack
 	case 0x36:
+		eclock_consume_cycles(1); // Internal
 		cpu_push(cpu.a);
-		eclock_consume_cycles(2); // Internal: cleanup
+		eclock_consume_cycles(1); // Internal
 		break;
 
 	// PSHB - Push B onto stack
 	case 0x37:
+		eclock_consume_cycles(1); // Internal
 		cpu_push(cpu.b);
-		eclock_consume_cycles(2); // Internal: cleanup
+		eclock_consume_cycles(1); // Internal
 		break;
 
 	// PULA - Pull A from stack
@@ -510,33 +512,39 @@ void __time_critical_func(instruction_execute)(void)
 		break;
 
 	// RTI - Return from Interrupt (10 cycles)
-	case 0x3B:
-		cpu.ccr = cpu_pull();
-		cpu.b = cpu_pull();
-		cpu.a = cpu_pull();
-		cpu.x = cpu_pull16();
-		cpu.pc = cpu_pull16();
-		eclock_consume_cycles(2); // Internal: setup
+	case 0x3B: {
+		eclock_consume_cycles(2); // Internal
+		uint8_t f[7];             // seven consecutive read cycles
+		cpu_read_run((uint16_t)(cpu.sp + 1), f, 7);
+		cpu.sp += 7;
+		cpu.ccr = f[0];
+		cpu.b = f[1];
+		cpu.a = f[2];
+		cpu.x = ((uint16_t)f[3] << 8) | f[4];
+		cpu.pc = ((uint16_t)f[5] << 8) | f[6];
 		break;
+	}
 
 	// WAI - Wait for Interrupt (9 cycles)
 	case 0x3E:
-		// Push registers onto stack (saved for when interrupt arrives)
-		cpu_stack_registers(); // 7 cycles
+		// Push registers onto stack (cycles 3-9), saved for when the
+		// interrupt arrives
+		eclock_consume_cycles(1); // Internal
+		cpu_stack_registers();    // 7 cycles
 		// Enter WAI state - continue emulating but wait for interrupt
 		cpu.wai_state = true;
-		eclock_consume_cycles(1); // Internal: setup
 		break;
 
 	// SWI - Software Interrupt (12 cycles)
 	case 0x3F:
-		// Push registers onto stack
-		cpu_stack_registers(); // 7 cycles
+		// Push registers onto stack (cycles 3-9)
+		eclock_consume_cycles(1); // Internal
+		cpu_stack_registers();    // 7 cycles
 		// Set interrupt mask
 		cpu_set_flag(CCR_I, true);
-		// Load PC from SWI vector (0xFFFA-0xFFFB)
+		eclock_consume_cycles(1); // Internal
+		// Load PC from SWI vector (0xFFFA-0xFFFB, cycles 11-12)
 		cpu_load_pc_from_vector(VECTOR_SWI); // 2 cycles
-		eclock_consume_cycles(2);            // Internal: setup
 		break;
 
 	// NEGA - Negate A (two's complement)
@@ -765,12 +773,13 @@ void __time_critical_func(instruction_execute)(void)
 
 	// NEG - Negate Memory (Indexed)
 	case 0x60: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
-		eclock_consume_cycles(3); // Internal: address calculation
+		uint8_t offset = cpu_read(cpu.pc++);
 		uint16_t addr = cpu.x + offset;
-		uint8_t value = memory_read_fast(addr);
+		eclock_consume_cycles(2); // Internal
+		uint8_t value = cpu_read(addr);
 		value = (~value) + 1;
-		memory_write_fast(addr, value);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, value);
 		cpu_update_nz(value);
 		cpu_set_flag(CCR_V, value == 0x80);
 		cpu_set_flag(CCR_C, value != 0);
@@ -779,12 +788,13 @@ void __time_critical_func(instruction_execute)(void)
 
 	// COM - Complement Memory (Indexed)
 	case 0x63: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
-		eclock_consume_cycles(3); // Internal: address calculation
+		uint8_t offset = cpu_read(cpu.pc++);
 		uint16_t addr = cpu.x + offset;
-		uint8_t value = memory_read_fast(addr);
+		eclock_consume_cycles(2); // Internal
+		uint8_t value = cpu_read(addr);
 		value = ~value;
-		memory_write_fast(addr, value);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, value);
 		cpu_update_nz(value);
 		cpu_set_flag(CCR_V, false);
 		cpu_set_flag(CCR_C, true);
@@ -793,13 +803,14 @@ void __time_critical_func(instruction_execute)(void)
 
 	// LSR - Logical Shift Right (Indexed)
 	case 0x64: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
-		eclock_consume_cycles(3); // Internal: address calculation
+		uint8_t offset = cpu_read(cpu.pc++);
 		uint16_t addr = cpu.x + offset;
-		uint8_t value = memory_read_fast(addr);
+		eclock_consume_cycles(2); // Internal
+		uint8_t value = cpu_read(addr);
 		uint8_t old_bit0 = value & 0x01;
 		value >>= 1;
-		memory_write_fast(addr, value);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, value);
 		cpu_set_flag(CCR_C, old_bit0 != 0);
 		cpu_set_flag(CCR_N, false);
 		cpu_set_flag(CCR_Z, value == 0);
@@ -809,14 +820,15 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ROR - Rotate Right (Indexed)
 	case 0x66: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
-		eclock_consume_cycles(3); // Internal: address calculation
+		uint8_t offset = cpu_read(cpu.pc++);
 		uint16_t addr = cpu.x + offset;
-		uint8_t value = memory_read_fast(addr);
+		eclock_consume_cycles(2); // Internal
+		uint8_t value = cpu_read(addr);
 		uint8_t old_carry = cpu_get_flag(CCR_C) ? 0x80 : 0;
 		uint8_t old_bit0 = value & 0x01;
 		value = (value >> 1) | old_carry;
-		memory_write_fast(addr, value);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, value);
 		cpu_set_flag(CCR_C, old_bit0 != 0);
 		cpu_update_nz(value);
 		cpu_set_flag(CCR_V, cpu_get_flag(CCR_N) != cpu_get_flag(CCR_C));
@@ -825,14 +837,15 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ASR - Arithmetic Shift Right (Indexed)
 	case 0x67: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
-		eclock_consume_cycles(3); // Internal: address calculation
+		uint8_t offset = cpu_read(cpu.pc++);
 		uint16_t addr = cpu.x + offset;
-		uint8_t value = memory_read_fast(addr);
+		eclock_consume_cycles(2); // Internal
+		uint8_t value = cpu_read(addr);
 		uint8_t old_bit0 = value & 0x01;
 		uint8_t sign_bit = value & 0x80;
 		value = (value >> 1) | sign_bit;
-		memory_write_fast(addr, value);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, value);
 		cpu_set_flag(CCR_C, old_bit0 != 0);
 		cpu_update_nz(value);
 		cpu_set_flag(CCR_V, cpu_get_flag(CCR_N) != cpu_get_flag(CCR_C));
@@ -841,13 +854,14 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ASL - Arithmetic Shift Left (Indexed)
 	case 0x68: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
-		eclock_consume_cycles(3); // Internal: address calculation
+		uint8_t offset = cpu_read(cpu.pc++);
 		uint16_t addr = cpu.x + offset;
-		uint8_t value = memory_read_fast(addr);
+		eclock_consume_cycles(2); // Internal
+		uint8_t value = cpu_read(addr);
 		uint8_t old_bit7 = (value & 0x80) >> 7;
 		value <<= 1;
-		memory_write_fast(addr, value);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, value);
 		cpu_set_flag(CCR_C, old_bit7 != 0);
 		cpu_update_nz(value);
 		cpu_set_flag(CCR_V, cpu_get_flag(CCR_N) != cpu_get_flag(CCR_C));
@@ -856,14 +870,15 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ROL - Rotate Left (Indexed)
 	case 0x69: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
-		eclock_consume_cycles(3); // Internal: address calculation
+		uint8_t offset = cpu_read(cpu.pc++);
 		uint16_t addr = cpu.x + offset;
-		uint8_t value = memory_read_fast(addr);
+		eclock_consume_cycles(2); // Internal
+		uint8_t value = cpu_read(addr);
 		uint8_t old_carry = cpu_get_flag(CCR_C) ? 0x01 : 0;
 		uint8_t old_bit7 = (value & 0x80) >> 7;
 		value = (value << 1) | old_carry;
-		memory_write_fast(addr, value);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, value);
 		cpu_set_flag(CCR_C, old_bit7 != 0);
 		cpu_update_nz(value);
 		cpu_set_flag(CCR_V, cpu_get_flag(CCR_N) != cpu_get_flag(CCR_C));
@@ -872,12 +887,13 @@ void __time_critical_func(instruction_execute)(void)
 
 	// DEC - Decrement Memory (Indexed)
 	case 0x6A: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
-		eclock_consume_cycles(3); // Internal: address calculation
+		uint8_t offset = cpu_read(cpu.pc++);
 		uint16_t addr = cpu.x + offset;
-		uint8_t value = memory_read_fast(addr);
+		eclock_consume_cycles(2); // Internal
+		uint8_t value = cpu_read(addr);
 		value--;
-		memory_write_fast(addr, value);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, value);
 		cpu_update_nz(value);
 		cpu_set_flag(CCR_V, value == 0x7F);
 		break;
@@ -885,12 +901,13 @@ void __time_critical_func(instruction_execute)(void)
 
 	// INC - Increment Memory (Indexed)
 	case 0x6C: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
-		eclock_consume_cycles(3); // Internal: address calculation
+		uint8_t offset = cpu_read(cpu.pc++);
 		uint16_t addr = cpu.x + offset;
-		uint8_t value = memory_read_fast(addr);
+		eclock_consume_cycles(2); // Internal
+		uint8_t value = cpu_read(addr);
 		value++;
-		memory_write_fast(addr, value);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, value);
 		cpu_update_nz(value);
 		cpu_set_flag(CCR_V, value == 0x80);
 		break;
@@ -898,18 +915,19 @@ void __time_critical_func(instruction_execute)(void)
 
 	// TST - Test Memory (Indexed)
 	case 0x6D: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
-		eclock_consume_cycles(3); // Internal: address calculation
+		uint8_t offset = cpu_read(cpu.pc++);
 		uint16_t addr = cpu.x + offset;
-		uint8_t value = memory_read_fast(addr);
+		eclock_consume_cycles(2); // Internal
+		uint8_t value = cpu_read(addr);
 		cpu_update_nz(value);
 		cpu_set_flag(CCR_V, false);
+		eclock_consume_cycles(2); // Internal
 		break;
 	}
 
 	// JMP (Indexed)
 	case 0x6E: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		cpu.pc = cpu.x + offset;
 		break;
@@ -917,22 +935,26 @@ void __time_critical_func(instruction_execute)(void)
 
 	// CLR - Clear Memory (Indexed)
 	case 0x6F: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
-		memory_write_fast(cpu.x + offset, 0x00);
+		uint8_t offset = cpu_read(cpu.pc++);
+		uint16_t addr = cpu.x + offset;
+		eclock_consume_cycles(2); // Internal
+		(void)cpu_read(addr); // CLR reads first, like the other read-modify-write ops
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, 0x00);
 		cpu_set_flag(CCR_N, false);
 		cpu_set_flag(CCR_Z, true);
 		cpu_set_flag(CCR_V, false);
 		cpu_set_flag(CCR_C, false);
-		eclock_consume_cycles(5); // Internal: address calculation
 		break;
 	}
 
 	// NEG - Negate Memory (Extended)
 	case 0x70: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t value = memory_read_fast(addr);
+		uint8_t value = cpu_read(addr);
 		value = (~value) + 1;
-		memory_write_fast(addr, value);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, value);
 		cpu_update_nz(value);
 		cpu_set_flag(CCR_V, value == 0x80);
 		cpu_set_flag(CCR_C, value != 0);
@@ -942,9 +964,10 @@ void __time_critical_func(instruction_execute)(void)
 	// COM - Complement Memory (Extended)
 	case 0x73: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t value = memory_read_fast(addr);
+		uint8_t value = cpu_read(addr);
 		value = ~value;
-		memory_write_fast(addr, value);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, value);
 		cpu_update_nz(value);
 		cpu_set_flag(CCR_V, false);
 		cpu_set_flag(CCR_C, true);
@@ -954,10 +977,11 @@ void __time_critical_func(instruction_execute)(void)
 	// LSR - Logical Shift Right (Extended)
 	case 0x74: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t value = memory_read_fast(addr);
+		uint8_t value = cpu_read(addr);
 		uint8_t old_bit0 = value & 0x01;
 		value >>= 1;
-		memory_write_fast(addr, value);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, value);
 		cpu_set_flag(CCR_C, old_bit0 != 0);
 		cpu_set_flag(CCR_N, false);
 		cpu_set_flag(CCR_Z, value == 0);
@@ -968,26 +992,27 @@ void __time_critical_func(instruction_execute)(void)
 	// ROR - Rotate Right (Extended)
 	case 0x76: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t value = memory_read_fast(addr);
+		uint8_t value = cpu_read(addr);
 		uint8_t old_carry = cpu_get_flag(CCR_C) ? 0x80 : 0;
 		uint8_t old_bit0 = value & 0x01;
 		value = (value >> 1) | old_carry;
-		memory_write_fast(addr, value);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, value);
 		cpu_set_flag(CCR_C, old_bit0 != 0);
 		cpu_update_nz(value);
 		cpu_set_flag(CCR_V, cpu_get_flag(CCR_N) != cpu_get_flag(CCR_C));
-		eclock_consume_cycles(1);
 		break;
 	}
 
 	// ASR - Arithmetic Shift Right (Extended)
 	case 0x77: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t value = memory_read_fast(addr);
+		uint8_t value = cpu_read(addr);
 		uint8_t old_bit0 = value & 0x01;
 		uint8_t sign_bit = value & 0x80;
 		value = (value >> 1) | sign_bit;
-		memory_write_fast(addr, value);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, value);
 		cpu_set_flag(CCR_C, old_bit0 != 0);
 		cpu_update_nz(value);
 		cpu_set_flag(CCR_V, cpu_get_flag(CCR_N) != cpu_get_flag(CCR_C));
@@ -997,39 +1022,39 @@ void __time_critical_func(instruction_execute)(void)
 	// ASL - Arithmetic Shift Left (Extended)
 	case 0x78: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t value = memory_read_fast(addr);
+		uint8_t value = cpu_read(addr);
 		uint8_t old_bit7 = (value & 0x80) >> 7;
 		value <<= 1;
-		memory_write_fast(addr, value);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, value);
 		cpu_set_flag(CCR_C, old_bit7 != 0);
 		cpu_update_nz(value);
 		cpu_set_flag(CCR_V, cpu_get_flag(CCR_N) != cpu_get_flag(CCR_C));
-		eclock_consume_cycles(3);
 		break;
 	}
 
 	// ROL - Rotate Left (Extended)
 	case 0x79: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t value = memory_read_fast(addr);
+		uint8_t value = cpu_read(addr);
 		uint8_t old_carry = cpu_get_flag(CCR_C) ? 0x01 : 0;
 		uint8_t old_bit7 = (value & 0x80) >> 7;
 		value = (value << 1) | old_carry;
-		memory_write_fast(addr, value);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, value);
 		cpu_set_flag(CCR_C, old_bit7 != 0);
 		cpu_update_nz(value);
 		cpu_set_flag(CCR_V, cpu_get_flag(CCR_N) != cpu_get_flag(CCR_C));
-		eclock_consume_cycles(1); // Internal: arithmetic operation
 		break;
 	}
 
 	// DEC - Decrement Memory (Extended)
 	case 0x7A: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t value = memory_read_fast(addr);
+		uint8_t value = cpu_read(addr);
 		eclock_consume_cycles(1); // Internal: arithmetic operation
 		value--;
-		memory_write_fast(addr, value);
+		cpu_write(addr, value);
 		cpu_update_nz(value);
 		cpu_set_flag(CCR_V, value == 0x7F); // V set if value was 0x80 (overflow
 						    // from negative to positive)
@@ -1039,19 +1064,19 @@ void __time_critical_func(instruction_execute)(void)
 	// INC - Increment Memory (Extended)
 	case 0x7C: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t value = memory_read_fast(addr);
+		uint8_t value = cpu_read(addr);
 		value++;
-		memory_write_fast(addr, value);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, value);
 		cpu_update_nz(value);
 		cpu_set_flag(CCR_V, value == 0x80);
-		eclock_consume_cycles(1); // Internal: arithmetic operation
 		break;
 	}
 
 	// TST - Test Memory (Extended)
 	case 0x7D: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t value = memory_read_fast(addr);
+		uint8_t value = cpu_read(addr);
 		cpu_update_nz(value);
 		cpu_set_flag(CCR_V, false);
 		eclock_consume_cycles(2); // Internal: arithmetic operation
@@ -1060,8 +1085,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// JMP (Extended) (3 cycles)
 	case 0x7E: {
-		uint8_t high = memory_read_fast(cpu.pc++);
-		uint8_t low = memory_read_fast(cpu.pc++);
+		uint8_t high = cpu_read(cpu.pc++);
+		uint8_t low = cpu_read(cpu.pc++);
 		cpu.pc = (high << 8) | low;
 		break;
 	}
@@ -1069,25 +1094,26 @@ void __time_critical_func(instruction_execute)(void)
 	// CLR - Clear Memory (Extended) (6 cycles)
 	case 0x7F: {
 		uint16_t addr = read_extended_operand_fast();
-		memory_write_fast(addr, 0x00);
+		(void)cpu_read(addr); // CLR reads first, like the other read-modify-write ops
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, 0x00);
 		cpu_set_flag(CCR_N, false);
 		cpu_set_flag(CCR_Z, true);
 		cpu_set_flag(CCR_V, false);
 		cpu_set_flag(CCR_C, false);
-		eclock_consume_cycles(2);
 		break;
 	}
 
 	// SUBA (Immediate)
 	case 0x80: {
-		uint8_t operand = memory_read_fast(cpu.pc++);
+		uint8_t operand = cpu_read(cpu.pc++);
 		sub_with_carry(&cpu.a, operand);
 		break;
 	}
 
 	// CMPA - Compare A (Immediate)
 	case 0x81: {
-		uint8_t operand = memory_read_fast(cpu.pc++);
+		uint8_t operand = cpu_read(cpu.pc++);
 		uint16_t result = cpu.a - operand;
 		cpu_update_nzv(result & 0xFF, cpu.a, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1096,7 +1122,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// SBCA - Subtract with Carry A (Immediate)
 	case 0x82: {
-		uint8_t operand = memory_read_fast(cpu.pc++);
+		uint8_t operand = cpu_read(cpu.pc++);
 		uint16_t result = cpu.a - operand - (cpu_get_flag(CCR_C) ? 1 : 0);
 		cpu_update_nzv(result & 0xFF, cpu.a, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1106,7 +1132,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ANDA (Immediate)
 	case 0x84: {
-		uint8_t operand = memory_read_fast(cpu.pc++);
+		uint8_t operand = cpu_read(cpu.pc++);
 		cpu.a &= operand;
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
@@ -1115,7 +1141,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BITA - Bit Test A (Immediate)
 	case 0x85: {
-		uint8_t operand = memory_read_fast(cpu.pc++);
+		uint8_t operand = cpu_read(cpu.pc++);
 		uint8_t result = cpu.a & operand;
 		cpu_update_nz(result);
 		cpu_set_flag(CCR_V, false);
@@ -1124,7 +1150,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// LDAA (Immediate)
 	case 0x86: {
-		cpu.a = memory_read_fast(cpu.pc++);
+		cpu.a = cpu_read(cpu.pc++);
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
 		break;
@@ -1132,7 +1158,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// EORA - Exclusive OR A (Immediate)
 	case 0x88: {
-		uint8_t operand = memory_read_fast(cpu.pc++);
+		uint8_t operand = cpu_read(cpu.pc++);
 		cpu.a ^= operand;
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
@@ -1141,7 +1167,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ADCA - Add with Carry A (Immediate)
 	case 0x89: {
-		uint8_t operand = memory_read_fast(cpu.pc++);
+		uint8_t operand = cpu_read(cpu.pc++);
 		uint16_t result = cpu.a + operand + (cpu_get_flag(CCR_C) ? 1 : 0);
 		cpu_update_nzv(result & 0xFF, cpu.a, operand, false);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1153,7 +1179,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ORAA (Immediate)
 	case 0x8A: {
-		uint8_t operand = memory_read_fast(cpu.pc++);
+		uint8_t operand = cpu_read(cpu.pc++);
 		cpu.a |= operand;
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
@@ -1162,15 +1188,15 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ADDA (Immediate)
 	case 0x8B: {
-		uint8_t operand = memory_read_fast(cpu.pc++);
+		uint8_t operand = cpu_read(cpu.pc++);
 		add_with_carry(&cpu.a, operand);
 		break;
 	}
 
 	// CPX - Compare X (Immediate)
 	case 0x8C: {
-		uint8_t high = memory_read_fast(cpu.pc++);
-		uint8_t low = memory_read_fast(cpu.pc++);
+		uint8_t high = cpu_read(cpu.pc++);
+		uint8_t low = cpu_read(cpu.pc++);
 		uint16_t imm_val = (high << 8) | low;
 
 		// Perform subtraction for comparison
@@ -1185,17 +1211,18 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BSR - Branch to Subroutine
 	case 0x8D: {
-		int8_t offset = (int8_t)memory_read_fast(cpu.pc++);
+		int8_t offset = (int8_t)cpu_read(cpu.pc++);
+		eclock_consume_cycles(1); // Internal
 		cpu_push16(cpu.pc);
-		eclock_consume_cycles(4); // Internal: branch setup
 		cpu.pc += offset;
+		eclock_consume_cycles(3); // Internal
 		break;
 	}
 
 	// LDS - Load Stack Pointer (Immediate)
 	case 0x8E: {
-		uint8_t high = memory_read_fast(cpu.pc++);
-		uint8_t low = memory_read_fast(cpu.pc++);
+		uint8_t high = cpu_read(cpu.pc++);
+		uint8_t low = cpu_read(cpu.pc++);
 		cpu.sp = (high << 8) | low;
 		cpu_update_nz(high);        // Update flags based on high byte
 		cpu_set_flag(CCR_V, false); // Clear overflow
@@ -1204,16 +1231,16 @@ void __time_critical_func(instruction_execute)(void)
 
 	// SUBA (Direct)
 	case 0x90: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t operand = cpu_read(addr);
 		sub_with_carry(&cpu.a, operand);
 		break;
 	}
 
 	// CMPA (Direct)
 	case 0x91: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t operand = cpu_read(addr);
 		uint16_t result = cpu.a - operand;
 		cpu_update_nzv(result & 0xFF, cpu.a, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1222,8 +1249,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// SBCA (Direct)
 	case 0x92: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t operand = cpu_read(addr);
 		uint16_t result = cpu.a - operand - (cpu_get_flag(CCR_C) ? 1 : 0);
 		cpu_update_nzv(result & 0xFF, cpu.a, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1233,8 +1260,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ANDA (Direct)
 	case 0x94: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t operand = cpu_read(addr);
 		cpu.a &= operand;
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
@@ -1243,8 +1270,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BITA (Direct)
 	case 0x95: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t operand = cpu_read(addr);
 		uint8_t result = cpu.a & operand;
 		cpu_update_nz(result);
 		cpu_set_flag(CCR_V, false);
@@ -1253,8 +1280,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// LDAA (Direct)
 	case 0x96: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		cpu.a = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		cpu.a = cpu_read(addr);
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
 		break;
@@ -1262,9 +1289,9 @@ void __time_critical_func(instruction_execute)(void)
 
 	// STAA (Direct)
 	case 0x97: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		memory_write_fast(addr, cpu.a);
-		eclock_consume_cycles(1); // Internal: address hold after write
+		uint8_t addr = cpu_read(cpu.pc++);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, cpu.a);
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
 		break;
@@ -1272,8 +1299,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// EORA (Direct)
 	case 0x98: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t operand = cpu_read(addr);
 		cpu.a ^= operand;
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
@@ -1282,8 +1309,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ADCA - Add with Carry to A (Direct)
 	case 0x99: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t operand = cpu_read(addr);
 		uint8_t carry = cpu_get_flag(CCR_C) ? 1 : 0;
 		uint16_t result = cpu.a + operand + carry;
 
@@ -1296,8 +1323,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ORAA (Direct)
 	case 0x9A: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t operand = cpu_read(addr);
 		cpu.a |= operand;
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
@@ -1306,17 +1333,19 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ADDA - Add to A (Direct)
 	case 0x9B: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t operand = cpu_read(addr);
 		add_with_carry(&cpu.a, operand);
 		break;
 	}
 
 	// CPX - Compare X (Direct)
 	case 0x9C: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t high = memory_read_fast(addr);
-		uint8_t low = memory_read_fast(addr + 1);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t pair[2]; // two consecutive read cycles
+		cpu_read_run(addr, pair, 2);
+		uint8_t high = pair[0];
+		uint8_t low = pair[1];
 		uint16_t mem_val = (high << 8) | low;
 
 		// Perform subtraction for comparison
@@ -1331,9 +1360,11 @@ void __time_critical_func(instruction_execute)(void)
 
 	// LDS - Load Stack Pointer (Direct)
 	case 0x9E: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t high = memory_read_fast(addr);
-		uint8_t low = memory_read_fast(addr + 1);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t pair[2]; // two consecutive read cycles
+		cpu_read_run(addr, pair, 2);
+		uint8_t high = pair[0];
+		uint8_t low = pair[1];
 		cpu.sp = (high << 8) | low;
 		cpu_update_nz(high);
 		cpu_set_flag(CCR_V, false);
@@ -1342,10 +1373,10 @@ void __time_critical_func(instruction_execute)(void)
 
 	// STS - Store Stack Pointer (Direct)
 	case 0x9F: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		memory_write_fast(addr, (cpu.sp >> 8) & 0xFF);
-		memory_write_fast(addr + 1, cpu.sp & 0xFF);
-		eclock_consume_cycles(1); // Internal: address hold after write
+		uint8_t addr = cpu_read(cpu.pc++);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, (cpu.sp >> 8) & 0xFF);
+		cpu_write(addr + 1, cpu.sp & 0xFF);
 		cpu_update_nz((cpu.sp >> 8) & 0xFF);
 		cpu_set_flag(CCR_V, false);
 		break;
@@ -1353,32 +1384,32 @@ void __time_critical_func(instruction_execute)(void)
 
 	// SUBA (Indexed)
 	case 0xA0: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		sub_with_carry(&cpu.a, operand);
 		break;
 	}
 
 	// CMPA (Indexed)
 	case 0xA1: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		uint16_t addr = cpu.x + offset;
-		uint8_t operand = memory_read_fast(addr);
+		eclock_consume_cycles(2); // Internal
+		uint8_t operand = cpu_read(addr);
 		uint16_t result = cpu.a - operand;
 		cpu_update_nzv(result & 0xFF, cpu.a, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
-		eclock_consume_cycles(3); // Internal: address calculation
 		break;
 	}
 
 	// SBCA (Indexed)
 	case 0xA2: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint16_t result = cpu.a - operand - (cpu_get_flag(CCR_C) ? 1 : 0);
 		cpu_update_nzv(result & 0xFF, cpu.a, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1388,10 +1419,10 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ANDA (Indexed)
 	case 0xA4: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		cpu.a &= operand;
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
@@ -1400,10 +1431,10 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BITA (Indexed)
 	case 0xA5: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint8_t result = cpu.a & operand;
 		cpu_update_nz(result);
 		cpu_set_flag(CCR_V, false);
@@ -1412,9 +1443,9 @@ void __time_critical_func(instruction_execute)(void)
 
 	// LDAA (Indexed)
 	case 0xA6: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
-		cpu.a = memory_read_fast(cpu.x + offset);
+		cpu.a = cpu_read(cpu.x + offset);
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
 		break;
@@ -1422,20 +1453,20 @@ void __time_critical_func(instruction_execute)(void)
 
 	// STAA (Indexed)
 	case 0xA7: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
-		memory_write_fast(cpu.x + offset, cpu.a);
+		uint8_t offset = cpu_read(cpu.pc++);
+		eclock_consume_cycles(3); // Internal
+		cpu_write(cpu.x + offset, cpu.a);
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
-		eclock_consume_cycles(3); // Internal: address calculation
 		break;
 	}
 
 	// EORA (Indexed)
 	case 0xA8: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		cpu.a ^= operand;
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
@@ -1444,10 +1475,10 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ADCA (Indexed)
 	case 0xA9: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint8_t carry = cpu_get_flag(CCR_C) ? 1 : 0;
 		uint16_t result = cpu.a + operand + carry;
 		cpu_update_nzv(result & 0xFF, cpu.a, operand, false);
@@ -1459,10 +1490,10 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ORAA (Indexed)
 	case 0xAA: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		cpu.a |= operand;
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
@@ -1471,21 +1502,23 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ADDA (Indexed)
 	case 0xAB: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		add_with_carry(&cpu.a, operand);
 		break;
 	}
 
 	// CPX (Indexed)
 	case 0xAC: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		uint8_t high = memory_read_fast(addr);
-		uint8_t low = memory_read_fast(addr + 1);
+		uint8_t pair[2]; // two consecutive read cycles
+		cpu_read_run(addr, pair, 2);
+		uint8_t high = pair[0];
+		uint8_t low = pair[1];
 		uint16_t mem_val = (high << 8) | low;
 		uint32_t result = cpu.x - mem_val;
 		cpu_set_flag(CCR_N, (result & 0x8000) != 0);
@@ -1496,20 +1529,23 @@ void __time_critical_func(instruction_execute)(void)
 
 	// JSR (Indexed)
 	case 0xAD: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
+		eclock_consume_cycles(1); // Internal
 		cpu_push16(cpu.pc);
-		eclock_consume_cycles(4); // Internal: jump setup
 		cpu.pc = cpu.x + offset;
+		eclock_consume_cycles(3); // Internal
 		break;
 	}
 
 	// LDS - Load Stack Pointer (Indexed)
 	case 0xAE: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		uint8_t high = memory_read_fast(addr);
-		uint8_t low = memory_read_fast(addr + 1);
+		uint8_t pair[2]; // two consecutive read cycles
+		cpu_read_run(addr, pair, 2);
+		uint8_t high = pair[0];
+		uint8_t low = pair[1];
 		cpu.sp = (high << 8) | low;
 		cpu_update_nz(high);
 		cpu_set_flag(CCR_V, false);
@@ -1518,11 +1554,11 @@ void __time_critical_func(instruction_execute)(void)
 
 	// STS - Store Stack Pointer (Indexed)
 	case 0xAF: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(3); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		memory_write_fast(addr, (cpu.sp >> 8) & 0xFF);
-		memory_write_fast(addr + 1, cpu.sp & 0xFF);
+		cpu_write(addr, (cpu.sp >> 8) & 0xFF);
+		cpu_write(addr + 1, cpu.sp & 0xFF);
 		cpu_update_nz((cpu.sp >> 8) & 0xFF);
 		cpu_set_flag(CCR_V, false);
 		break;
@@ -1531,7 +1567,7 @@ void __time_critical_func(instruction_execute)(void)
 	// SUBA (Extended)
 	case 0xB0: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		sub_with_carry(&cpu.a, operand);
 		break;
 	}
@@ -1539,7 +1575,7 @@ void __time_critical_func(instruction_execute)(void)
 	// CMPA (Extended)
 	case 0xB1: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint16_t result = cpu.a - operand;
 		cpu_update_nzv(result & 0xFF, cpu.a, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1549,7 +1585,7 @@ void __time_critical_func(instruction_execute)(void)
 	// SBCA (Extended)
 	case 0xB2: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint16_t result = cpu.a - operand - (cpu_get_flag(CCR_C) ? 1 : 0);
 		cpu_update_nzv(result & 0xFF, cpu.a, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1560,7 +1596,7 @@ void __time_critical_func(instruction_execute)(void)
 	// ANDA (Extended)
 	case 0xB4: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		cpu.a &= operand;
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
@@ -1570,7 +1606,7 @@ void __time_critical_func(instruction_execute)(void)
 	// BITA (Extended)
 	case 0xB5: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint8_t result = cpu.a & operand;
 		cpu_update_nz(result);
 		cpu_set_flag(CCR_V, false);
@@ -1580,38 +1616,36 @@ void __time_critical_func(instruction_execute)(void)
 	// LDAA (Extended)
 	case 0xB6: {
 		uint16_t addr = read_extended_operand_fast();
-		cpu.a = memory_read_fast(addr);
+		cpu.a = cpu_read(addr);
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
-		eclock_consume_cycles(1); // Internal
 		break;
 	}
 
 	// STAA (Extended)
 	case 0xB7: {
 		uint16_t addr = read_extended_operand_fast();
-		memory_write_fast(addr, cpu.a);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, cpu.a);
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
-		eclock_consume_cycles(2); // Internal
 		break;
 	}
 
 	// EORA (Extended)
 	case 0xB8: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		cpu.a ^= operand;
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
-		eclock_consume_cycles(1); // Internal
 		break;
 	}
 
 	// ADCA (Extended)
 	case 0xB9: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint8_t carry = cpu_get_flag(CCR_C) ? 1 : 0;
 		uint16_t result = cpu.a + operand + carry;
 		cpu_update_nzv(result & 0xFF, cpu.a, operand, false);
@@ -1624,7 +1658,7 @@ void __time_critical_func(instruction_execute)(void)
 	// ORAA (Extended)
 	case 0xBA: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		cpu.a |= operand;
 		cpu_update_nz(cpu.a);
 		cpu_set_flag(CCR_V, false);
@@ -1634,7 +1668,7 @@ void __time_critical_func(instruction_execute)(void)
 	// ADDA (Extended)
 	case 0xBB: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		add_with_carry(&cpu.a, operand);
 		break;
 	}
@@ -1642,8 +1676,10 @@ void __time_critical_func(instruction_execute)(void)
 	// CPX (Extended)
 	case 0xBC: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t mem_high = memory_read_fast(addr);
-		uint8_t mem_low = memory_read_fast(addr + 1);
+		uint8_t pair[2]; // two consecutive read cycles
+		cpu_read_run(addr, pair, 2);
+		uint8_t mem_high = pair[0];
+		uint8_t mem_low = pair[1];
 		uint16_t mem_val = (mem_high << 8) | mem_low;
 		uint32_t result = cpu.x - mem_val;
 		cpu_set_flag(CCR_N, (result & 0x8000) != 0);
@@ -1655,17 +1691,20 @@ void __time_critical_func(instruction_execute)(void)
 	// JSR (Extended)
 	case 0xBD: {
 		uint16_t addr = read_extended_operand_fast();
+		eclock_consume_cycles(1); // Internal
 		cpu_push16(cpu.pc);
-		eclock_consume_cycles(4); // Internal: jump setup
 		cpu.pc = addr;
+		eclock_consume_cycles(3); // Internal
 		break;
 	}
 
 	// LDS - Load Stack Pointer (Extended)
 	case 0xBE: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t sp_high = memory_read_fast(addr);
-		uint8_t sp_low = memory_read_fast(addr + 1);
+		uint8_t pair[2]; // two consecutive read cycles
+		cpu_read_run(addr, pair, 2);
+		uint8_t sp_high = pair[0];
+		uint8_t sp_low = pair[1];
 		cpu.sp = (sp_high << 8) | sp_low;
 		cpu_update_nz(sp_high);
 		cpu_set_flag(CCR_V, false);
@@ -1676,8 +1715,8 @@ void __time_critical_func(instruction_execute)(void)
 	case 0xBF: {
 		uint16_t addr = read_extended_operand_fast();
 		eclock_consume_cycles(1); // Internal: address hold after write
-		memory_write_fast(addr, (cpu.sp >> 8) & 0xFF);
-		memory_write_fast(addr + 1, cpu.sp & 0xFF);
+		cpu_write(addr, (cpu.sp >> 8) & 0xFF);
+		cpu_write(addr + 1, cpu.sp & 0xFF);
 		cpu_update_nz((cpu.sp >> 8) & 0xFF);
 		cpu_set_flag(CCR_V, false);
 		break;
@@ -1685,7 +1724,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// SUBB (Immediate)
 	case 0xC0: {
-		uint8_t operand = memory_read_fast(cpu.pc++);
+		uint8_t operand = cpu_read(cpu.pc++);
 		uint16_t result = cpu.b - operand;
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1695,7 +1734,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// CMPB - Compare B (Immediate)
 	case 0xC1: {
-		uint8_t operand = memory_read_fast(cpu.pc++);
+		uint8_t operand = cpu_read(cpu.pc++);
 		uint16_t result = cpu.b - operand;
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1704,7 +1743,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// SBCB (Immediate)
 	case 0xC2: {
-		uint8_t operand = memory_read_fast(cpu.pc++);
+		uint8_t operand = cpu_read(cpu.pc++);
 		uint16_t result = cpu.b - operand - (cpu_get_flag(CCR_C) ? 1 : 0);
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1714,7 +1753,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ANDB - Logical AND B (Immediate)
 	case 0xC4: {
-		uint8_t operand = memory_read_fast(cpu.pc++);
+		uint8_t operand = cpu_read(cpu.pc++);
 		cpu.b &= operand;
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
@@ -1723,7 +1762,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BITB - Bit Test B (Immediate)
 	case 0xC5: {
-		uint8_t operand = memory_read_fast(cpu.pc++);
+		uint8_t operand = cpu_read(cpu.pc++);
 		uint8_t result = cpu.b & operand;
 		cpu_update_nz(result);
 		cpu_set_flag(CCR_V, false);
@@ -1732,7 +1771,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// LDAB (Immediate)
 	case 0xC6: {
-		cpu.b = memory_read_fast(cpu.pc++);
+		cpu.b = cpu_read(cpu.pc++);
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
 		break;
@@ -1740,7 +1779,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// EORB (Immediate)
 	case 0xC8: {
-		uint8_t operand = memory_read_fast(cpu.pc++);
+		uint8_t operand = cpu_read(cpu.pc++);
 		cpu.b ^= operand;
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
@@ -1749,7 +1788,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ADCB (Immediate)
 	case 0xC9: {
-		uint8_t operand = memory_read_fast(cpu.pc++);
+		uint8_t operand = cpu_read(cpu.pc++);
 		uint8_t carry = cpu_get_flag(CCR_C) ? 1 : 0;
 		uint16_t result = cpu.b + operand + carry;
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, false);
@@ -1761,7 +1800,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ORAB (Immediate)
 	case 0xCA: {
-		uint8_t operand = memory_read_fast(cpu.pc++);
+		uint8_t operand = cpu_read(cpu.pc++);
 		cpu.b |= operand;
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
@@ -1770,7 +1809,7 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ADDB (Immediate)
 	case 0xCB: {
-		uint8_t operand = memory_read_fast(cpu.pc++);
+		uint8_t operand = cpu_read(cpu.pc++);
 		uint16_t result = cpu.b + operand;
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, false);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1781,8 +1820,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// LDX (Immediate) - 16-bit load
 	case 0xCE: {
-		uint8_t high = memory_read_fast(cpu.pc++);
-		uint8_t low = memory_read_fast(cpu.pc++);
+		uint8_t high = cpu_read(cpu.pc++);
+		uint8_t low = cpu_read(cpu.pc++);
 		cpu.x = (high << 8) | low;
 		cpu_update_nz(high); // Only test high byte
 		cpu_set_flag(CCR_V, false);
@@ -1791,8 +1830,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// SUBB (Direct)
 	case 0xD0: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t operand = cpu_read(addr);
 		uint16_t result = cpu.b - operand;
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1802,8 +1841,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// CMPB (Direct)
 	case 0xD1: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t operand = cpu_read(addr);
 		uint16_t result = cpu.b - operand;
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1812,8 +1851,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// SBCB (Direct)
 	case 0xD2: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t operand = cpu_read(addr);
 		uint16_t result = cpu.b - operand - (cpu_get_flag(CCR_C) ? 1 : 0);
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1823,8 +1862,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ANDB (Direct)
 	case 0xD4: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t operand = cpu_read(addr);
 		cpu.b &= operand;
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
@@ -1833,8 +1872,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BITB (Direct)
 	case 0xD5: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t operand = cpu_read(addr);
 		uint8_t result = cpu.b & operand;
 		cpu_update_nz(result);
 		cpu_set_flag(CCR_V, false);
@@ -1843,8 +1882,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// LDAB (Direct)
 	case 0xD6: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		cpu.b = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		cpu.b = cpu_read(addr);
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
 		break;
@@ -1852,9 +1891,9 @@ void __time_critical_func(instruction_execute)(void)
 
 	// STAB (Direct)
 	case 0xD7: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		memory_write_fast(addr, cpu.b);
-		eclock_consume_cycles(1); // Internal: address hold after write
+		uint8_t addr = cpu_read(cpu.pc++);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, cpu.b);
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
 		break;
@@ -1862,8 +1901,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// EORB (Direct)
 	case 0xD8: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t operand = cpu_read(addr);
 		cpu.b ^= operand;
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
@@ -1872,8 +1911,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ADCB (Direct)
 	case 0xD9: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t operand = cpu_read(addr);
 		uint8_t carry = cpu_get_flag(CCR_C) ? 1 : 0;
 		uint16_t result = cpu.b + operand + carry;
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, false);
@@ -1885,8 +1924,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ORAB (Direct)
 	case 0xDA: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t operand = cpu_read(addr);
 		cpu.b |= operand;
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
@@ -1895,8 +1934,8 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ADDB (Direct)
 	case 0xDB: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t operand = cpu_read(addr);
 		uint16_t result = cpu.b + operand;
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, false);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1916,9 +1955,11 @@ void __time_critical_func(instruction_execute)(void)
 
 	// LDX (Direct)
 	case 0xDE: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		uint8_t high = memory_read_fast(addr);
-		uint8_t low = memory_read_fast(addr + 1);
+		uint8_t addr = cpu_read(cpu.pc++);
+		uint8_t pair[2]; // two consecutive read cycles
+		cpu_read_run(addr, pair, 2);
+		uint8_t high = pair[0];
+		uint8_t low = pair[1];
 		cpu.x = (high << 8) | low;
 		cpu_update_nz(high);
 		cpu_set_flag(CCR_V, false);
@@ -1927,10 +1968,10 @@ void __time_critical_func(instruction_execute)(void)
 
 	// STX (Direct)
 	case 0xDF: {
-		uint8_t addr = memory_read_fast(cpu.pc++);
-		memory_write_fast(addr, cpu.x >> 8);
-		memory_write_fast(addr + 1, cpu.x & 0xFF);
-		eclock_consume_cycles(1); // Internal: address hold after write
+		uint8_t addr = cpu_read(cpu.pc++);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, cpu.x >> 8);
+		cpu_write(addr + 1, cpu.x & 0xFF);
 		cpu_update_nz(cpu.x >> 8);
 		cpu_set_flag(CCR_V, false);
 		break;
@@ -1938,10 +1979,10 @@ void __time_critical_func(instruction_execute)(void)
 
 	// SUBB (Indexed)
 	case 0xE0: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint16_t result = cpu.b - operand;
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1951,10 +1992,10 @@ void __time_critical_func(instruction_execute)(void)
 
 	// CMPB (Indexed)
 	case 0xE1: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint16_t result = cpu.b - operand;
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1963,10 +2004,10 @@ void __time_critical_func(instruction_execute)(void)
 
 	// SBCB (Indexed)
 	case 0xE2: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint16_t result = cpu.b - operand - (cpu_get_flag(CCR_C) ? 1 : 0);
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -1976,9 +2017,9 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ANDB - Logical AND B (Indexed)
 	case 0xE4: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
-		uint8_t operand = memory_read_fast(cpu.x + offset);
+		uint8_t operand = cpu_read(cpu.x + offset);
 		cpu.b &= operand;
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
@@ -1987,10 +2028,10 @@ void __time_critical_func(instruction_execute)(void)
 
 	// BITB (Indexed)
 	case 0xE5: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint8_t result = cpu.b & operand;
 		cpu_update_nz(result);
 		cpu_set_flag(CCR_V, false);
@@ -1999,30 +2040,30 @@ void __time_critical_func(instruction_execute)(void)
 
 	// LDAB (Indexed)
 	case 0xE6: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
-		cpu.b = memory_read_fast(cpu.x + offset);
+		uint8_t offset = cpu_read(cpu.pc++);
+		eclock_consume_cycles(2); // Internal
+		cpu.b = cpu_read(cpu.x + offset);
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
-		eclock_consume_cycles(2); // Internal: address calculation
 		break;
 	}
 
 	// STAB (Indexed) (6 cycles)
 	case 0xE7: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
-		memory_write_fast(cpu.x + offset, cpu.b);
+		uint8_t offset = cpu_read(cpu.pc++);
+		eclock_consume_cycles(3); // Internal
+		cpu_write(cpu.x + offset, cpu.b);
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
-		eclock_consume_cycles(3); // Internal: address calculation
 		break;
 	}
 
 	// EORB (Indexed)
 	case 0xE8: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		cpu.b ^= operand;
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
@@ -2031,10 +2072,10 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ADCB (Indexed)
 	case 0xE9: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint8_t carry = cpu_get_flag(CCR_C) ? 1 : 0;
 		uint16_t result = cpu.b + operand + carry;
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, false);
@@ -2046,9 +2087,9 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ORAB - Logical OR B (Indexed)
 	case 0xEA: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
-		uint8_t operand = memory_read_fast(cpu.x + offset);
+		uint8_t operand = cpu_read(cpu.x + offset);
 		cpu.b |= operand;
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
@@ -2057,10 +2098,10 @@ void __time_critical_func(instruction_execute)(void)
 
 	// ADDB (Indexed)
 	case 0xEB: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint16_t result = cpu.b + operand;
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, false);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -2071,11 +2112,13 @@ void __time_critical_func(instruction_execute)(void)
 
 	// LDX (Indexed)
 	case 0xEE: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(2); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		uint8_t high = memory_read_fast(addr);
-		uint8_t low = memory_read_fast(addr + 1);
+		uint8_t pair[2]; // two consecutive read cycles
+		cpu_read_run(addr, pair, 2);
+		uint8_t high = pair[0];
+		uint8_t low = pair[1];
 		cpu.x = (high << 8) | low;
 		cpu_update_nz(high);
 		cpu_set_flag(CCR_V, false);
@@ -2084,11 +2127,11 @@ void __time_critical_func(instruction_execute)(void)
 
 	// STX (Indexed)
 	case 0xEF: {
-		uint8_t offset = memory_read_fast(cpu.pc++);
+		uint8_t offset = cpu_read(cpu.pc++);
 		eclock_consume_cycles(3); // Internal: address calculation
 		uint16_t addr = cpu.x + offset;
-		memory_write_fast(addr, cpu.x >> 8);
-		memory_write_fast(addr + 1, cpu.x & 0xFF);
+		cpu_write(addr, cpu.x >> 8);
+		cpu_write(addr + 1, cpu.x & 0xFF);
 		cpu_update_nz(cpu.x >> 8);
 		cpu_set_flag(CCR_V, false);
 		break;
@@ -2097,7 +2140,7 @@ void __time_critical_func(instruction_execute)(void)
 	// SUBB (Extended)
 	case 0xF0: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint16_t result = cpu.b - operand;
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -2108,7 +2151,7 @@ void __time_critical_func(instruction_execute)(void)
 	// CMPB (Extended)
 	case 0xF1: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint16_t result = cpu.b - operand;
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -2118,7 +2161,7 @@ void __time_critical_func(instruction_execute)(void)
 	// SBCB (Extended)
 	case 0xF2: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint16_t result = cpu.b - operand - (cpu_get_flag(CCR_C) ? 1 : 0);
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, true);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -2129,7 +2172,7 @@ void __time_critical_func(instruction_execute)(void)
 	// ANDB (Extended)
 	case 0xF4: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		cpu.b &= operand;
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
@@ -2139,7 +2182,7 @@ void __time_critical_func(instruction_execute)(void)
 	// BITB (Extended)
 	case 0xF5: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint8_t result = cpu.b & operand;
 		cpu_update_nz(result);
 		cpu_set_flag(CCR_V, false);
@@ -2149,27 +2192,26 @@ void __time_critical_func(instruction_execute)(void)
 	// LDAB (Extended)
 	case 0xF6: {
 		uint16_t addr = read_extended_operand_fast();
-		cpu.b = memory_read_fast(addr);
+		cpu.b = cpu_read(addr);
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
-		eclock_consume_cycles(1); // Internal: address hold after write
 		break;
 	}
 
 	// STAB (Extended)
 	case 0xF7: {
 		uint16_t addr = read_extended_operand_fast();
-		memory_write_fast(addr, cpu.b);
+		eclock_consume_cycles(1); // Internal
+		cpu_write(addr, cpu.b);
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
-		eclock_consume_cycles(2); // Internal: address hold after write
 		break;
 	}
 
 	// EORB (Extended)
 	case 0xF8: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		cpu.b ^= operand;
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
@@ -2179,7 +2221,7 @@ void __time_critical_func(instruction_execute)(void)
 	// ADCB (Extended)
 	case 0xF9: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint8_t carry = cpu_get_flag(CCR_C) ? 1 : 0;
 		uint16_t result = cpu.b + operand + carry;
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, false);
@@ -2192,18 +2234,17 @@ void __time_critical_func(instruction_execute)(void)
 	// ORAB (Extended)
 	case 0xFA: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		cpu.b |= operand;
 		cpu_update_nz(cpu.b);
 		cpu_set_flag(CCR_V, false);
-		eclock_consume_cycles(1); // Internal
 		break;
 	}
 
 	// ADDB (Extended)
 	case 0xFB: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t operand = memory_read_fast(addr);
+		uint8_t operand = cpu_read(addr);
 		uint16_t result = cpu.b + operand;
 		cpu_update_nzv(result & 0xFF, cpu.b, operand, false);
 		cpu_set_flag(CCR_C, result > 0xFF);
@@ -2215,8 +2256,10 @@ void __time_critical_func(instruction_execute)(void)
 	// LDX (Extended)
 	case 0xFE: {
 		uint16_t addr = read_extended_operand_fast();
-		uint8_t xh = memory_read_fast(addr);
-		uint8_t xl = memory_read_fast(addr + 1);
+		uint8_t pair[2]; // two consecutive read cycles
+		cpu_read_run(addr, pair, 2);
+		uint8_t xh = pair[0];
+		uint8_t xl = pair[1];
 		cpu.x = (xh << 8) | xl;
 		cpu_update_nz(xh);
 		cpu_set_flag(CCR_V, false);
@@ -2227,8 +2270,8 @@ void __time_critical_func(instruction_execute)(void)
 	case 0xFF: {
 		uint16_t addr = read_extended_operand_fast();
 		eclock_consume_cycles(1); // Internal: address hold after write
-		memory_write_fast(addr, cpu.x >> 8);
-		memory_write_fast(addr + 1, cpu.x & 0xFF);
+		cpu_write(addr, cpu.x >> 8);
+		cpu_write(addr + 1, cpu.x & 0xFF);
 		cpu_update_nz(cpu.x >> 8);
 		cpu_set_flag(CCR_V, false);
 		break;
@@ -2244,7 +2287,7 @@ void __time_critical_func(instruction_execute)(void)
 	}
 
 #if COUNT_INSTRUCTIONS
-	if (instruction_count_enabled()) {
+	if (instruction_counting) {
 		instruction_counts[opcode].cycles = pending_cycles;
 	}
 #endif

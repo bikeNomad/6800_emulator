@@ -88,7 +88,8 @@ typedef enum memory_type_t {
 // Persistent, restored from QSPI flash at startup
 extern uint32_t memory_map[NUM_PAGES];
 
-// Fast memory access using shadows or direct bus access
+// Host-side memory access using shadows or direct bus access (no cycle
+// accounting; the emulated CPU uses cpu_read()/cpu_write() from cpu_mem.h)
 uint8_t memory_read_fast(uint16_t address);
 void memory_write_fast(uint16_t address, uint8_t data);
 

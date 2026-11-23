@@ -318,8 +318,8 @@ typedef struct emu_status_t {
 	uint64_t instruction_count;
 	uint32_t cycle_count;   // emulated E cycles since last E clock start
 	uint32_t pio_cycles;    // real E cycles since last E clock start
-	int32_t cycle_overage;  // emulator behind real time (credit)
-	int32_t cycle_underage; // total cycles spent waiting for real time
+	uint32_t cycles_behind; // real minus emulated cycles, if the emulator is behind
+	uint32_t cycles_waited; // total cycles the emulator spent waiting for real time
 	bool eclock_running;
 	bool eclock_external;
 	uint32_t steps_pending;

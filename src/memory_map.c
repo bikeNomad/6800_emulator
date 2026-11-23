@@ -6,6 +6,7 @@
 #include "board_config.h"
 #include "bus.h"
 #include "clock.h"
+#include "cpu_mem.h"
 #include "hardware/flash.h"
 #include "hardware/sync.h"
 #include "interrupts.h"
@@ -112,6 +113,9 @@ void memory_update_map(void)
 	}
 }
 
+// Host-side access through the memory map: shadows for ROM/RAM, a bus cycle
+// for unmapped addresses (needs the E clock running). No cycle accounting;
+// the emulated CPU uses cpu_read()/cpu_write() (cpu_mem.h).
 uint8_t __time_critical_func(memory_read_fast)(uint16_t address)
 {
 	uint8_t table_index = ADDR_TO_TABLE_INDEX(address);
@@ -120,7 +124,6 @@ uint8_t __time_critical_func(memory_read_fast)(uint16_t address)
 	if (table_entry & ENTRY_UNMAPPED) { // unmapped
 		return bus_read_cycle(address);
 	}
-	eclock_accumulate(1); // Track cycle, don't wait
 	uint32_t base_address = table_entry & ENTRY_ADDR_MASK;
 	uint8_t *shadow_address = (uint8_t *)(uintptr_t)(base_address + offset);
 	return *shadow_address;
@@ -136,13 +139,61 @@ void __time_critical_func(memory_write_fast)(uint16_t address, uint8_t data)
 		return;
 	}
 	if (!(table_entry & ENTRY_WRITABLE)) { // Ignore writes to ROM
-		eclock_accumulate(1);          // Track cycle, don't wait
 		return;
 	}
-	eclock_accumulate(1); // Track cycle, don't wait
 	uint32_t base_address = table_entry & ENTRY_ADDR_MASK;
 	uint8_t *shadow_address = (uint8_t *)(uintptr_t)(base_address + offset);
 	*shadow_address = data;
+}
+
+// Emulated CPU bus cycles (cpu_mem.h). Queue the request during the real E
+// cycle before the one it belongs to, so it lands on the same cycle as on a
+// real 6800, and count it.
+uint8_t __time_critical_func(cpu_bus_read)(uint16_t address)
+{
+	bus_align();
+	uint8_t data = bus_read_cycle_pio(address);
+	pending_cycles++;
+	return data;
+}
+
+void __time_critical_func(cpu_bus_write)(uint16_t address, uint8_t data)
+{
+	bus_align();
+	bus_write_cycle_pio(address, data);
+	pending_cycles++;
+}
+
+// n consecutive read cycles with at least one unmapped byte. Each bus read is
+// queued in the cycle before its own without waiting for the previous one's
+// data, so they occupy adjacent E cycles as on a real 6800.
+void __time_critical_func(cpu_bus_read_run)(uint16_t address, uint8_t *buf, unsigned n)
+{
+	uint8_t *dest[8];
+	unsigned queued = 0, collected = 0;
+	if (n > 8) {
+		n = 8;
+	}
+	for (unsigned i = 0; i < n; i++) {
+		uint16_t a = (uint16_t)(address + i);
+		uint32_t entry = memory_map[ADDR_TO_TABLE_INDEX(a)];
+		if (entry & ENTRY_UNMAPPED) {
+			bus_align();
+			bus_read_request_pio(a);
+			dest[queued++] = &buf[i];
+		} else {
+			const uint8_t *page = (const uint8_t *)(uintptr_t)(entry & ENTRY_ADDR_MASK);
+			buf[i] = page[ADDR_TO_TABLE_OFFSET(a)];
+		}
+		pending_cycles++;
+		// Collect finished reads as we go (the RX FIFO is only 4 deep)
+		while (collected < queued && bus_read_result_ready()) {
+			*dest[collected++] = bus_read_result();
+		}
+	}
+	while (collected < queued) {
+		*dest[collected++] = bus_read_result_blocking();
+	}
 }
 
 // Print a summary of the various memory ranges defined in the memory_map

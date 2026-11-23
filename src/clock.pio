@@ -7,18 +7,24 @@
 
 .fifo txput             ; Enable rxf_putget registers for direct FIFO access
 
-entry_point:
+; Elapsed E cycles = ~X = number of falling edges since entry_point. It is
+; published to rxfifo[0] one PIO cycle (~17ns) after each falling edge, so
+; eclock_get_pio_cycles() == n during the whole E cycle that starts at the
+; n-th falling edge. eclock_start() jumps here on every start.
+; 65 PIO cycles per E cycle: 32 high, 33 low.
+
+public entry_point:
     mov x, ~null        ; Initialize X to 0xFFFFFFFF (count down)
     mov isr, x          ; Move X to ISR (1 cycle)
-    mov rxfifo[0], isr  ; Write ISR directly to rxfifo[0] (1 cycle)
+    mov rxfifo[0], isr  ; Publish 0 elapsed cycles
 
 .wrap_target
-loop:
-    set pins, 1 [30]    ; E clock high, delay 31 cycles
-    mov isr, x          ; Move X to ISR (1 cycle)
-    set pins, 0 [30]    ; E clock low, delay 31 cycles
-    mov rxfifo[0], isr  ; Write ISR directly to rxfifo[0] (1 cycle)
-    jmp x-- loop        ; Decrement X each cycle and loop
+    set pins, 1 [29]    ; E clock high (30 cycles)
+    jmp x-- dec         ; Count the falling edge that follows (1 cycle)
+dec:
+    mov isr, x          ; (1 cycle)
+    set pins, 0         ; E clock low (1 cycle)
+    mov rxfifo[0], isr [31] ; Publish the new count right after the edge (32 cycles)
 .wrap
 
 
@@ -55,7 +61,7 @@ next_edge:
 
 .fifo txput             ; Enable rxf_putget registers for direct FIFO access
 
-entry_point:
+public entry_point:
     mov x, ~null        ; Initialize X to 0xFFFFFFFF (count down)
     mov isr, x          ; Move X to ISR
     mov rxfifo[0], isr  ; Initialize counter in rxfifo[0]
@@ -92,7 +98,7 @@ static inline void eclock_program_init(PIO pio, uint sm, uint offset, uint pin) 
 
     // Configure clock divider dynamically based on system clock
     // Target E clock: 3.579545 MHz / 4 = 0.894886 MHz
-    // PIO cycles per E cycle: 65 (32 high + 32 low + 1 jmp)
+    // PIO cycles per E cycle: 65 (32 high + 33 low)
     // Required PIO clock: 0.894886 MHz * 65 = 58.17 MHz
     // Divider = System clock / PIO clock
     uint32_t sys_clock = clock_get_hz(clk_sys);

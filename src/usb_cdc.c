@@ -458,11 +458,14 @@ static void cmd_status(void)
 	usb_cdc_printf("  Instructions: %llu\r\n", (unsigned long long)st.instruction_count);
 	usb_cdc_printf("  Cycle Count: %lu\r\n", cycle_cnt);
 	usb_cdc_printf("  PIO Cycles: %lu\r\n", eclock_pio_cycles);
-	usb_cdc_printf("  Overage: %ld\r\n", (long)st.cycle_overage);
-	usb_cdc_printf("  Underage: %ld\r\n", (long)st.cycle_underage);
-	usb_cdc_printf("  Speed ratio: %fx\r\n",
-		       (cycle_cnt + (int32_t)st.cycle_underage) /
-			       (eclock_pio_cycles > 0 ? (float)eclock_pio_cycles : 1.0f));
+	usb_cdc_printf("  Behind: %lu\r\n", (unsigned long)st.cycles_behind);
+	usb_cdc_printf("  Waited: %lu\r\n", (unsigned long)st.cycles_waited);
+	// How much faster than real time the core could run: emulated cycles per
+	// real cycle spent not waiting.
+	uint32_t busy = eclock_pio_cycles > st.cycles_waited
+				? eclock_pio_cycles - st.cycles_waited
+				: 0;
+	usb_cdc_printf("  Speed ratio: %fx\r\n", busy ? (float)cycle_cnt / (float)busy : 0.0f);
 
 	// Calculate and display speed ratio
 	if (eclock_pio_cycles > 0) {
